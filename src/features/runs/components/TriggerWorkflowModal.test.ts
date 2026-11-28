@@ -16,12 +16,14 @@ const state: {
   paramsFailure: boolean
   checkFailure: boolean
   triggerFailure: boolean
+  runNumber: number | null
 } = {
   params: [],
   values: {},
   paramsFailure: false,
   checkFailure: false,
   triggerFailure: false,
+  runNumber: 42,
 }
 const triggers: Record<string, unknown>[] = []
 Object.assign(window, {
@@ -62,7 +64,7 @@ Object.assign(window, {
             throw new Error('provider rejected the trigger')
           }
 
-          return { run_id: null, run_number: 42 }
+          return { run_id: null, run_number: state.runNumber }
         default:
           throw new Error(`Unexpected command: ${command}`)
       }
@@ -113,6 +115,7 @@ beforeEach(() => {
   state.paramsFailure = false
   state.checkFailure = false
   state.triggerFailure = false
+  state.runNumber = 42
   triggers.length = 0
   preferenceChanges.length = 0
   useNotificationStore.setState({
@@ -182,6 +185,23 @@ test('clicking the footer button submits the typed parameters', async () => {
     assert.equal(closed.value, true)
     assert.deepEqual(successes, [[pipeline.id, 42]])
   })
+})
+
+test('a trigger with no run number shows only the success notice', async (context) => {
+  const shown = context.mock.method(notifications, 'show')
+  const user = userEvent.setup({ document })
+  state.runNumber = null
+  const { successes, closed } = renderModal()
+
+  await user.type(await view().findByRole('textbox', { name: 'Branch' }), 'release')
+  await user.click(view().getByRole('button', { name: 'Trigger workflow' }))
+
+  await waitFor(() => assert.equal(closed.value, true))
+  assert.deepEqual(successes, [])
+  assert.deepEqual(
+    shown.mock.calls.map(({ arguments: [shownNotification] }) => shownNotification.title),
+    [pluginPresentationFixture().trigger.success.title]
+  )
 })
 
 test('clearing a number submits null while cleared strings and zero keep their values', async () => {
