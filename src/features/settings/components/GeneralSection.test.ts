@@ -149,3 +149,24 @@ test('a connected phone loads its general settings while the host keeps storage'
   assert.ok(view().getByRole('textbox', { name: 'Proxy URL' }))
   assert.equal(view().queryByText("Couldn't load provider status page setting"), null)
 })
+
+test('a failed reload keeps the status page switch and shows the error above it', async (context) => {
+  const config = storageConfig()
+  let failRead = false
+  context.mock.method(apiService, 'getGeneralSettings', async () => {
+    if (failRead) {
+      throw new Error('Settings unavailable')
+    }
+    return config.config.general
+  })
+  await renderGeneral()
+
+  assert.ok(await view().findByRole('switch', { name: 'Check provider status pages' }))
+  failRead = true
+  await act(async () => {
+    await client.refetchQueries()
+  })
+
+  assert.ok(await view().findByText("Couldn't load provider status page setting"))
+  assert.ok(view().getByRole('switch', { name: 'Check provider status pages' }))
+})
