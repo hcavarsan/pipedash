@@ -429,6 +429,78 @@ async fn a_failed_pipeline_reaches_every_device_once_with_provider_and_failed_ru
 }
 
 #[tokio::test]
+async fn a_failure_webhook_waits_for_a_busy_worker_slot() {
+    let h = harness("webhook-busy", false).await;
+    let (posts, mut received) = tokio::sync::mpsc::channel(9);
+    let release = Arc::new(tokio::sync::Semaphore::new(0));
+    let gate = release.clone();
+    let receiver = Router::new().route(
+        "/hooks/team",
+        axum::routing::post(move |Json(body): Json<Value>| {
+            let posts = posts.clone();
+            let gate = gate.clone();
+            async move {
+                posts.send(body).await.unwrap();
+                let _permit = gate.acquire().await.unwrap();
+                StatusCode::NO_CONTENT
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, receiver).await.unwrap() });
+    let core = h.state.core().await.unwrap();
+    tokio::fs::write(
+        core.config_state.config_path(),
+        format!("[push]\nfailure_webhook_url = \"http://{address}/hooks/team\"\n"),
+    )
+    .await
+    .unwrap();
+    core.config_state.reload().await.unwrap();
+    spawn_failure_notifier(h.state.clone());
+
+    let event = |index| {
+        let mut pipeline = stub_pipeline(h.provider_id);
+        pipeline.name = format!("build-{index}");
+        CoreEvent::PipelinesFailed {
+            pipelines: vec![pipeline],
+        }
+    };
+    for index in 0..8 {
+        h.state.ws_event_bus.emit(event(index)).await;
+    }
+    let mut names = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut names = Vec::new();
+        for _ in 0..8 {
+            names.push(received.recv().await.unwrap()["pipeline"].clone());
+        }
+        names
+    })
+    .await
+    .expect("eight webhooks should reach the receiver");
+
+    h.state.ws_event_bus.emit(event(8)).await;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), received.recv())
+            .await
+            .is_err()
+    );
+    release.add_permits(1);
+    let ninth = tokio::time::timeout(Duration::from_secs(2), received.recv())
+        .await
+        .expect("the ninth webhook should reach the receiver after a slot opens")
+        .unwrap();
+    names.push(ninth["pipeline"].clone());
+    names.sort_by_key(Value::to_string);
+    assert_eq!(
+        names,
+        (0..9)
+            .map(|index| json!(format!("build-{index}")))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[tokio::test]
 async fn a_device_the_relay_no_longer_knows_is_forgotten_after_a_failure_push() {
     let h = harness("gone", true).await;
     seed(&h, "relay-secret_1", "iPhone").await;
