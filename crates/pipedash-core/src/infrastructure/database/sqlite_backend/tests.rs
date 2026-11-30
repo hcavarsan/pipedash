@@ -162,6 +162,57 @@ async fn test_sqlite_backend_export_import() {
 }
 
 #[tokio::test]
+async fn test_sqlite_backend_import_overwrites_provider_with_same_name() {
+    let provider = |host: &str, refresh_interval: i64| ProviderConfig {
+        id: None,
+        name: "Shared".to_string(),
+        provider_type: "stub".to_string(),
+        config: HashMap::from([("host".to_string(), host.to_string())]),
+        token: String::new(),
+        refresh_interval,
+        version: None,
+    };
+    let source_dir = tempfile::tempdir().unwrap();
+    let source = SqliteConfigBackend::new(
+        init_database(source_dir.path().join("source.db"))
+            .await
+            .unwrap(),
+    );
+    source
+        .create_provider(&provider("new.example.test", 120))
+        .await
+        .unwrap();
+    let target_dir = tempfile::tempdir().unwrap();
+    let target = SqliteConfigBackend::new(
+        init_database(target_dir.path().join("target.db"))
+            .await
+            .unwrap(),
+    );
+    let existing_id = target
+        .create_provider(&provider("old.example.test", 30))
+        .await
+        .unwrap();
+
+    let mapping = target
+        .import_all(&source.export_all().await.unwrap())
+        .await
+        .unwrap();
+
+    let imported = target.list_providers().await.unwrap();
+    assert_eq!(imported.len(), 1);
+    assert_eq!(imported[0].id, Some(existing_id));
+    assert_eq!(
+        imported[0].config.get("host").map(String::as_str),
+        Some("new.example.test")
+    );
+    assert_eq!(imported[0].refresh_interval, 120);
+    assert_eq!(
+        mapping.values().copied().collect::<Vec<_>>(),
+        vec![existing_id]
+    );
+}
+
+#[tokio::test]
 async fn test_config_file_origin_migration_upgrades_existing_providers() {
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
         .max_connections(1)
