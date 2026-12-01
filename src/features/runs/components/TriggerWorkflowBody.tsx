@@ -38,10 +38,6 @@ export function TriggerWorkflowBody({
     return alert || <LoadingState message="Loading workflow parameters…" />
   }
 
-  if (!alert) {
-    return <TriggerWorkflowContent {...content} />
-  }
-
   return (
     <Stack gap="md">
       {alert}
