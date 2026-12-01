@@ -339,6 +339,27 @@ test('a background parameter refetch does not overwrite a dirty draft', async ()
   assert.equal(refreshed.value, 'release')
 })
 
+test('a failed background parameter refetch keeps the typed draft on screen and triggerable', async () => {
+  const user = userEvent.setup({ document })
+  renderModal()
+
+  await user.type(await view().findByRole('textbox', { name: 'Branch' }), 'release')
+
+  state.paramsFailure = true
+  await act(async () => client.refetchQueries().catch(() => undefined))
+  await waitFor(() => assert.equal(client.getQueryState(['workflows', 'trigger', pipeline.id, null])?.status, 'error'))
+
+  view().getByText("Couldn't load workflow parameters")
+  const field = view().getByRole('textbox', { name: 'Branch' })
+  assert.ok(field instanceof HTMLInputElement)
+  assert.equal(field.value, 'release')
+  assert.equal(view().getAllByRole('button', { name: /retry|try again/i }).length, 1)
+
+  state.paramsFailure = false
+  await user.click(view().getByRole('button', { name: 'Trigger workflow' }))
+  await waitFor(() => assert.equal(triggers.length, 1))
+})
+
 const pendingFinishes = () =>
   preferenceChanges.flatMap((change) => (change.type === 'watch_next_finish' ? [change.pipeline_id] : []))
 
