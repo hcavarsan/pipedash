@@ -49,3 +49,24 @@ async fn missing_or_expired_logs_are_not_found() {
         assert!(!request.recv().unwrap().contains("range:"));
     }
 }
+
+#[tokio::test]
+async fn silent_log_server_is_dropped_after_the_stall_timeout() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = Url::parse(&format!("http://{}/log", listener.local_addr().unwrap())).unwrap();
+    let (request_read, held_connection) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let Ok((mut stream, _)) = listener.accept() else {
+            return;
+        };
+        let _ = stream.read(&mut [0u8; 2048]);
+        let _ = request_read.send(stream);
+    });
+    let request = tokio::spawn(async move { fetch(&url, None).await });
+    let _connection = held_connection.await.unwrap();
+    tokio::time::pause();
+    let started = tokio::time::Instant::now();
+    let error = request.await.unwrap().unwrap_err();
+    assert!(started.elapsed() < LOG_REQUEST_TIMEOUT, "{error:?}");
+    assert!(matches!(error, PluginError::NetworkError(_)), "{error:?}");
+}
