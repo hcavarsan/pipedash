@@ -135,7 +135,7 @@ fn until(target: DateTime<Utc>, now: DateTime<Utc>) -> Duration {
 }
 
 pub fn map_send_error(err: reqwest::Error, url: &Url) -> PluginError {
-    let tls = is_tls_error(&err);
+    let tls = tls_error(&err).is_some();
     let network = err.is_timeout()
         || err.is_connect()
         || err.is_request()
@@ -152,23 +152,22 @@ pub fn map_send_error(err: reqwest::Error, url: &Url) -> PluginError {
     }
 }
 
-fn is_tls_error(err: &(dyn StdError + 'static)) -> bool {
+pub(crate) fn tls_error<'a>(err: &'a (dyn StdError + 'static)) -> Option<&'a rustls::Error> {
     let mut current = Some(err);
     while let Some(e) = current {
-        if e.downcast_ref::<rustls::Error>().is_some() {
-            return true;
+        if let Some(tls) = e.downcast_ref::<rustls::Error>() {
+            return Some(tls);
         }
-        if let Some(inner) = e
+        if let Some(tls) = e
             .downcast_ref::<std::io::Error>()
             .and_then(std::io::Error::get_ref)
+            .and_then(|inner| tls_error(inner))
         {
-            if is_tls_error(inner) {
-                return true;
-            }
+            return Some(tls);
         }
         current = e.source();
     }
-    false
+    None
 }
 
 pub fn truncate_chars(s: &str, max: usize) -> Cow<'_, str> {
