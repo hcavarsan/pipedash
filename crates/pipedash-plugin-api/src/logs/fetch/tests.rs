@@ -62,11 +62,14 @@ async fn silent_log_server_is_dropped_after_the_stall_timeout() {
         let _ = stream.read(&mut [0u8; 2048]);
         let _ = request_read.send(stream);
     });
+    let started = tokio::time::Instant::now();
     let request = tokio::spawn(async move { fetch(&url, None).await });
     let _connection = held_connection.await.unwrap();
     tokio::time::pause();
-    let started = tokio::time::Instant::now();
     let error = request.await.unwrap().unwrap_err();
-    assert!(started.elapsed() < LOG_REQUEST_TIMEOUT, "{error:?}");
+    assert!(
+        started.elapsed() <= LOG_CHUNK_STALL_TIMEOUT + Duration::from_secs(1),
+        "{error:?}"
+    );
     assert!(matches!(error, PluginError::NetworkError(_)), "{error:?}");
 }
