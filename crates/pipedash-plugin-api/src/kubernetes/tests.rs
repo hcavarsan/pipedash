@@ -181,8 +181,8 @@ fn spawn_untrusted_api_server() -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
-        while let Ok((mut stream, _)) = listener.accept() {
-            if let Ok(mut conn) = rustls::ServerConnection::new(server.clone()) {
+        if let Ok((mut stream, _)) = listener.accept() {
+            if let Ok(mut conn) = rustls::ServerConnection::new(server) {
                 let _ = conn.complete_io(&mut stream);
             }
         }
