@@ -82,8 +82,7 @@ pub(super) fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         .clone();
     let icon = base_icon(app)?;
     TrayIconBuilder::with_id(TRAY_ID)
-        .icon(icon)
-        .icon_as_template(cfg!(target_os = "macos"))
+        .icon_templated(icon)
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| {
@@ -198,10 +197,7 @@ fn paint(app: &AppHandle, look: &Look, applied: &mut Applied) {
                 look.status,
                 template,
             );
-            item.set_icon_with_as_template(
-                Some(Image::new_owned(rgba, base.width(), base.height())),
-                template,
-            )
+            item.set_icon_templated(Some(Image::new_owned(rgba, base.width(), base.height())))
         });
         match painted {
             Ok(()) => applied.icon = Some(look.status),
