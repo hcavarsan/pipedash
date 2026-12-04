@@ -32,7 +32,7 @@ const NO_GROUPS = new Map()
 type ReadyViewerProps = LogViewerProps & { meta: LogDocumentMeta }
 
 export function ReadyViewer({ ref, ...props }: ReadyViewerProps): ReactNode {
-  const { pipelineId, pipelineName, runNumber, node, variant, providerName, meta } = props
+  const { pipelineId, pipelineName, runNumber, node, variant, providerName, meta, runSearch } = props
   const phone = variant === 'phone'
   const queryClient = useQueryClient()
   const wrap = useLogViewerPrefs((s) => s.wrap)
@@ -56,7 +56,15 @@ export function ReadyViewer({ ref, ...props }: ReadyViewerProps): ReactNode {
     stableLines: meta.stable_lines,
   }
   const getLine = useLogLines(doc, visibleLines)
-  const search = useLogSearch({ pipelineId, runNumber, nodeId: node.id, revision: meta.revision })
+  const search = useLogSearch({
+    pipelineId,
+    runNumber,
+    nodeId: node.id,
+    revision: meta.revision,
+    initial: runSearch?.query ?? null,
+  })
+  const searchQuery = { text: search.queryText, regex: search.regex, case_sensitive: search.caseSensitive }
+  const reportRunSearch = runSearch?.query ? runSearch.onChange : null
   const rows = useLogRows({ meta, filter, matchLines: search.matchLines })
   const navigation = useLogNavigation({
     meta,
@@ -92,6 +100,10 @@ export function ReadyViewer({ ref, ...props }: ReadyViewerProps): ReactNode {
       }),
     [pipelineId, runNumber, node.id, queryClient]
   )
+
+  useEffect(() => {
+    reportRunSearch?.({ text: search.queryText, regex: search.regex, case_sensitive: search.caseSensitive })
+  }, [reportRunSearch, search.queryText, search.regex, search.caseSensitive])
 
   const { rowEvents, onBodyKeyDown, touchEvents } = useLogViewerInteractions({
     meta,
@@ -139,8 +151,12 @@ export function ReadyViewer({ ref, ...props }: ReadyViewerProps): ReactNode {
     []
   )
 
+  const openedWithSearch = useRef(search.queryText !== '')
+
   useEffect(() => {
-    actions.current.initialFocus()
+    if (!openedWithSearch.current) {
+      actions.current.initialFocus()
+    }
   }, [])
 
   const counter = searchCounter(search, currentIdx)
@@ -163,6 +179,12 @@ export function ReadyViewer({ ref, ...props }: ReadyViewerProps): ReactNode {
         onFilterChange={setFilter}
         errorTotal={meta.error_total}
         logExport={logExport}
+        allJobs={
+          runSearch && {
+            pressed: runSearch.query !== null,
+            onToggle: () => runSearch.onChange(runSearch.query ? null : searchQuery),
+          }
+        }
         jobUrl={node.web_url}
         providerName={providerName}
         onOpenJob={openJob}

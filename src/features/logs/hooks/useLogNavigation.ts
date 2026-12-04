@@ -59,7 +59,7 @@ export function useLogNavigation({
 }: LogNavigationOptions): LogNavigationState {
   const { matches, matchLines, result, settled, setQueryText, setRegex, setCaseSensitive } = search
   const lastError = useRef<number | null>(null)
-  const pendingJump = useRef(false)
+  const pendingJump = useRef(search.queryText !== '')
   const modelRef = useRef<RowModel>(model)
   const [currentIdx, setCurrentIdx] = useState<number | null>(null)
   const [selection, setSelection] = useState<LogSelection | null>(null)

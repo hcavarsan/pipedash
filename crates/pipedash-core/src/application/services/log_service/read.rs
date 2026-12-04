@@ -1,6 +1,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+use futures::future::join_all;
 use tokio::sync::oneshot;
 
 use super::{
@@ -15,6 +16,9 @@ use crate::domain::{
     LogLinesQuery,
     LogSearchQuery,
     LogSearchResult,
+    RunLogDocument,
+    RunLogSearch,
+    RunLogSearchJob,
 };
 use crate::infrastructure::run_logs::{
     search_regex,
@@ -127,6 +131,67 @@ impl LogService {
             other => self.doc_failure(&key, revision, other),
         })
     }
+
+    pub async fn search_run(
+        self: &Arc<Self>, pipeline_id: &str, run_number: i64, session_id: &str,
+        query: &LogSearchQuery,
+    ) -> DomainResult<RunLogSearch> {
+        if search_regex(query)?.is_none() {
+            return Ok(RunLogSearch::default());
+        }
+        let tree = self.run_log_tree(pipeline_id, run_number).await?;
+        let jobs = tree.nodes.iter().filter(|node| node.log.is_some());
+        let outcomes = join_all(jobs.map(|node| async move {
+            let found = match self
+                .open_document(pipeline_id, run_number, &node.id, false)
+                .await
+            {
+                Ok(RunLogDocument::Ready(meta)) => self
+                    .search(
+                        pipeline_id,
+                        run_number,
+                        &node.id,
+                        meta.revision,
+                        session_id,
+                        query,
+                    )
+                    .await
+                    .map(JobSearch::Searched)
+                    .unwrap_or(JobSearch::Unavailable),
+                Ok(RunLogDocument::Loading { .. }) => JobSearch::Loading,
+                Ok(RunLogDocument::Pending) => JobSearch::Pending,
+                Ok(RunLogDocument::Unavailable { .. }) | Err(_) => JobSearch::Unavailable,
+            };
+            (node, found)
+        }))
+        .await;
+
+        let mut result = RunLogSearch::default();
+        for (node, found) in outcomes {
+            match found {
+                JobSearch::Searched(found) if found.total > 0 => {
+                    result.jobs.push(RunLogSearchJob {
+                        node_id: node.id.clone(),
+                        name: node.name.clone(),
+                        total: found.total,
+                        capped: found.capped,
+                    })
+                }
+                JobSearch::Searched(_) | JobSearch::Pending => {}
+                JobSearch::Loading => result.loading += 1,
+                JobSearch::Unavailable => result.unavailable += 1,
+            }
+        }
+
+        Ok(result)
+    }
+}
+
+enum JobSearch {
+    Searched(LogSearchResult),
+    Loading,
+    Pending,
+    Unavailable,
 }
 
 fn search_cancelled() -> DomainError {

@@ -1,5 +1,5 @@
 import type { Ref } from 'react'
-import type { RunLogNode } from '../../../types/logs'
+import type { LogSearchQuery, RunLogNode } from '../../../types/logs'
 
 export interface LogViewerHandle {
   focusSearch: () => void
@@ -20,5 +20,11 @@ export interface LogViewerProps {
   steps: RunLogNode[]
   variant: 'desktop' | 'narrow' | 'phone'
   providerName: string
+  runSearch?: RunSearchControl | undefined
   ref?: Ref<LogViewerHandle> | undefined
+}
+
+export interface RunSearchControl {
+  query: LogSearchQuery | null
+  onChange: (query: LogSearchQuery | null) => void
 }

@@ -8,6 +8,7 @@ import {
   IconCircleX,
   IconCopy,
   IconFilter,
+  IconListSearch,
   IconSearch,
 } from '@tabler/icons-react'
 import type { KeyboardEvent, ReactNode, Ref } from 'react'
@@ -15,8 +16,14 @@ import type { KeyboardEvent, ReactNode, Ref } from 'react'
 import type { LogFilter } from '../lib/logRows'
 import { LogOptionsMenu, LogSearchOptions, ToolbarButton } from './LogToolbarControls'
 
+export interface AllJobsToggle {
+  pressed: boolean
+  onToggle: () => void
+}
+
 export interface LogToolbarProps {
   variant: 'desktop' | 'narrow'
+  allJobs?: AllJobsToggle | undefined
   searchRef: Ref<HTMLInputElement>
   query: string
   onQueryChange: (value: string) => void
@@ -124,6 +131,14 @@ export function LogToolbar(props: LogToolbarProps): ReactNode {
           disabled={noMatches && filter !== 'matches'}
           onClick={() => props.onFilterChange(filter === 'matches' ? 'none' : 'matches')}
         />
+        {props.allJobs && (
+          <ToolbarButton
+            label="Search all jobs"
+            icon={<IconListSearch size={16} aria-hidden />}
+            pressed={props.allJobs.pressed}
+            onClick={props.allJobs.onToggle}
+          />
+        )}
       </Group>
       <Group gap="3xs" wrap="nowrap">
         <Group gap="3xs" wrap="nowrap" aria-label="Errors" role="group">

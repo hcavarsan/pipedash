@@ -127,6 +127,19 @@ export interface LogSearchResult {
   capped: boolean
 }
 
+export interface RunLogSearchJob {
+  node_id: string
+  name: string
+  total: number
+  capped: boolean
+}
+
+export interface RunLogSearch {
+  jobs: RunLogSearchJob[]
+  loading: number
+  unavailable: number
+}
+
 export const normalizeLine = (wire: LogLineWire): LogLine => ({
   text: wire.text,
   kind: wire.kind ?? 'plain',

@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 
 import { RUN_LOG_SEARCH_TIMEOUT_MS } from '../../constants/timeouts'
-import type { LogLinesPage, LogSearchResult, RunLogDocument, RunLogTree } from '../../types/logs'
+import type { LogLinesPage, LogSearchResult, RunLogDocument, RunLogSearch, RunLogTree } from '../../types/logs'
 import type { ExportFileResult } from '../../types/native'
 import { invokeWithTimeout } from '../invoke'
 import type { LogsService } from '../types'
@@ -37,6 +37,16 @@ export const logsTauriService: LogsService = {
     return invokeWithTimeout<LogSearchResult>(
       'search_run_log',
       { pipelineId, runNumber, nodeId, revision, sessionId, query },
+      RUN_LOG_SEARCH_TIMEOUT_MS
+    )
+  },
+
+  searchRunLogs: async (pipelineId, runNumber, sessionId, query, signal) => {
+    signal?.throwIfAborted()
+
+    return invokeWithTimeout<RunLogSearch>(
+      'search_run_logs',
+      { pipelineId, runNumber, sessionId, query },
       RUN_LOG_SEARCH_TIMEOUT_MS
     )
   },
