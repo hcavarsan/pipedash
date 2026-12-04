@@ -144,9 +144,19 @@ function stubService(context: TestContext) {
     context.mock.method(target, 'searchRunLog', find)
     context.mock.method(target, 'searchRunLogs', findInRun)
   }
-  context.mock.method(wsClient, 'listen', async () => () => undefined)
+  const listeners: Array<{ name: string; handler: (payload: unknown) => void }> = []
+  context.mock.method(wsClient, 'listen', async (name: string, handler: (payload: unknown) => void) => {
+    listeners.push({ name, handler })
 
-  return runSearches
+    return () => undefined
+  })
+  const emit = (name: string, payload: unknown) => {
+    for (const listener of listeners.filter((entry) => entry.name === name)) {
+      listener.handler(payload)
+    }
+  }
+
+  return { runSearches, emit }
 }
 
 function mount() {
@@ -176,7 +186,7 @@ function mount() {
 }
 
 test('searching all jobs lists the jobs with matches and opens the picked one with the same search', async (context) => {
-  const runSearches = stubService(context)
+  const { runSearches, emit } = stubService(context)
   const user = userEvent.setup({ document, delay: null })
 
   mount()
@@ -191,6 +201,11 @@ test('searching all jobs lists the jobs with matches and opens the picked one wi
   assert.equal(within(results).queryByText('build'), null)
   assert.ok(within(results).getByText("Couldn't search 1 job"))
   assert.deepEqual(runSearches.at(-1), { text: 'boom', regex: false, case_sensitive: false })
+
+  const searchesBeforeReady = runSearches.length
+
+  act(() => emit('run-log-ready', { pipelineId: 'stub__1__web', runNumber: 7, nodeId: '2', revision: 2 }))
+  await waitFor(() => assert.ok(runSearches.length > searchesBeforeReady))
 
   await user.click(within(results).getByRole('button', { name: /deploy/ }))
 

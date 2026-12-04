@@ -54,6 +54,7 @@ fn allows_reads_and_queries() {
         (Method::GET, "/assets/index.js"),
         (Method::OPTIONS, "/api/v1/providers"),
         (Method::POST, "/api/v1/pipelines/p/runs/7/logs/job/search"),
+        (Method::POST, "/api/v1/pipelines/p/runs/7/log-search"),
         (
             Method::POST,
             "/api/v1/pipelines/p/runs/7/logs/job/download-ticket",

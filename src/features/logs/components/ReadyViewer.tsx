@@ -151,8 +151,12 @@ export function ReadyViewer({ ref, ...props }: ReadyViewerProps): ReactNode {
     []
   )
 
+  const openedWithSearch = useRef(search.queryText !== '')
+
   useEffect(() => {
-    actions.current.initialFocus()
+    if (!openedWithSearch.current) {
+      actions.current.initialFocus()
+    }
   }, [])
 
   const counter = searchCounter(search, currentIdx)
