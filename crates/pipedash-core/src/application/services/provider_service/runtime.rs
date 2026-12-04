@@ -198,7 +198,11 @@ impl ProviderService {
                 Err(e) => {
                     self.failed_loads.insert(id, Instant::now());
                     tracing::debug!(provider_id = id, error = %e, "Provider not loaded yet");
-                    self.record_load_failure(id, &e).await;
+                    let lock = self.commit_lock(id);
+                    let _guard = lock.lock().await;
+                    if self.current(id).await.is_none() {
+                        self.record_load_failure(id, &e).await;
+                    }
                 }
             }
         }
