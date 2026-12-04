@@ -34,6 +34,12 @@ runs:
       with:
         distribution: temurin
         java-version: "21"
+        cache: ${{ inputs.cache == 'true' && 'gradle' || '' }}
+        cache-dependency-path: |
+          bun.lock
+          Cargo.lock
+          android/fastlane/android_project.rb
+          crates/tauri-plugin-pipedash-native/android/build.gradle.kts
 
     - name: Install Ruby
       uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
