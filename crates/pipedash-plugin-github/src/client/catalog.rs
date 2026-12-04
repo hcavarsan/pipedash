@@ -250,11 +250,9 @@ impl GitHubClient {
             .total_count
             .map(|t| t as usize)
             .unwrap_or(all_repos.len());
-        Ok(PaginatedResponse::new(
-            all_repos,
-            params.page,
-            params.page_size,
-            total_count,
-        ))
+        let mut response =
+            PaginatedResponse::new(all_repos, params.page, params.page_size, total_count);
+        response.has_more = repos.next.is_some();
+        Ok(response)
     }
 }
