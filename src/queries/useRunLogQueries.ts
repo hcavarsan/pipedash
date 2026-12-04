@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   type UseMutationResult,
   type UseQueryResult,
   useMutation,
@@ -14,9 +15,10 @@ import { queryKeys } from '../lib/queryKeys'
 import { listenEvent } from '../services/events'
 import { service } from '../services/service'
 import type { EventPayloadMap } from '../types/events'
-import type { LogSearchQuery, LogSearchResult, RunLogDocument, RunLogTree } from '../types/logs'
+import type { LogSearchQuery, LogSearchResult, RunLogDocument, RunLogSearch, RunLogTree } from '../types/logs'
 
 const TREE_COMPLETE_STALE_MS = 60_000
+const RUN_SEARCH_DOWNLOAD_POLL_MS = 2_000
 const HEARTBEAT_MS = 30_000
 const SEARCH_DEBOUNCE_MS = 250
 
@@ -209,4 +211,23 @@ export function useRunLogSearch(
     requestedIdentity: { text: query.text, regex: query.regex, case_sensitive: query.case_sensitive },
     effectiveIdentity: effective,
   }
+}
+
+export function useRunLogsSearch(
+  pipelineId: string,
+  runNumber: number,
+  sessionId: string,
+  query: LogSearchQuery
+): UseQueryResult<RunLogSearch, Error> {
+  const text = useDebounce(query.text, SEARCH_DEBOUNCE_MS)
+  const effective: LogSearchQuery = { text, regex: query.regex, case_sensitive: query.case_sensitive }
+
+  return useQuery({
+    queryKey: queryKeys.runLogs.runSearch(pipelineId, runNumber, effective),
+    queryFn: ({ signal }) => service.searchRunLogs(pipelineId, runNumber, sessionId, effective, signal),
+    enabled: text.length > 0 && !!pipelineId && runNumber > 0,
+    gcTime: GC_TIMES.SHORT,
+    placeholderData: keepPreviousData,
+    refetchInterval: (search) => (search.state.data?.loading ? RUN_SEARCH_DOWNLOAD_POLL_MS : false),
+  })
 }
