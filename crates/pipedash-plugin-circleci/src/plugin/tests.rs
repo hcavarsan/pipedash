@@ -141,6 +141,19 @@ fn reply(request: &Recorded, server: &str, growth: usize) -> (u16, Value) {
                     "vcs_url": "https://github.com/tools/cli", "default_branch": "main"}
             ]),
         ),
+        ("GET", path) if path.starts_with("/api/v2/project/gh/bench/") => {
+            let rest = path.trim_start_matches("/api/v2/project/gh/bench/");
+            if let Some(number) = rest.strip_suffix("/pipeline") {
+                return (200, page(json!([pipeline(number.parse().unwrap())])));
+            }
+            if growth == 2 {
+                return (503, json!({"message": "unavailable"}));
+            }
+            (
+                200,
+                project(&format!("gh/bench/{rest}"), rest, rest, "main"),
+            )
+        }
         ("GET", "/api/v2/project/gh/acme/web") => {
             (200, project("gh/acme/web", "p-web", "web", "main"))
         }
@@ -197,6 +210,14 @@ fn reply(request: &Recorded, server: &str, growth: usize) -> (u16, Value) {
             let id = path
                 .trim_start_matches("/api/v2/pipeline/")
                 .trim_end_matches("/workflow");
+            if id
+                .strip_prefix("pipe-")
+                .and_then(|n| n.parse::<u32>().ok())
+                .is_some_and(|n| (100..140).contains(&n))
+            {
+                let status = if growth == 0 { "running" } else { "success" };
+                return (200, page(json!([workflow(id, "build", status, 0)])));
+            }
             match workflows(id) {
                 Some(items) => (200, page(items)),
                 None => (503, json!({"message": "unavailable"})),
@@ -405,6 +426,51 @@ async fn selected_projects_show_the_status_of_their_newest_pipeline() {
     assert!(
         position("/api/v2/project/gh/acme/web/pipeline")
             < position("/api/v2/pipeline/pipe-42/workflow")
+    );
+}
+
+#[tokio::test]
+async fn repeated_refresh_reuses_project_info_but_reads_new_workflow_statuses() {
+    let selected = (100..140)
+        .map(|i| format!("gh/bench/{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let stub = stub(&[("selected_items", &selected)]).await;
+
+    let first = stub.plugin.fetch_pipelines().await.unwrap();
+    assert_eq!(first.len(), 40);
+    assert!(first
+        .iter()
+        .all(|pipeline| pipeline.status == PipelineStatus::Running));
+    assert_eq!(stub.requests.lock().await.len(), 120);
+
+    stub.requests.lock().await.clear();
+    stub.growth.store(1, Ordering::SeqCst);
+    let second = stub.plugin.fetch_pipelines().await.unwrap();
+    assert_eq!(stub.requests.lock().await.len(), 80);
+    assert_eq!(second.len(), 40);
+    assert!(second
+        .iter()
+        .all(|pipeline| pipeline.status == PipelineStatus::Success));
+}
+
+#[tokio::test]
+async fn expired_project_info_is_refetched_without_hiding_api_errors() {
+    let stub = stub(&[("selected_items", "gh/bench/100")]).await;
+    stub.plugin.fetch_pipelines().await.unwrap();
+    stub.plugin
+        .project_cache
+        .lock()
+        .unwrap()
+        .get_mut("gh/bench/100")
+        .unwrap()
+        .expires_at = Instant::now();
+    stub.growth.store(2, Ordering::SeqCst);
+
+    let error = stub.plugin.fetch_pipelines().await.unwrap_err();
+    assert!(
+        matches!(error, PluginError::ServiceUnavailable { .. }),
+        "{error:?}"
     );
 }
 

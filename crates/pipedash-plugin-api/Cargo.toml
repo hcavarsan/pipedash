@@ -28,5 +28,8 @@ shellexpand = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["time", "sync"] }
 
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
 [lints]
 workspace = true

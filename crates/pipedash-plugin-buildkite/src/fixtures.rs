@@ -16,6 +16,7 @@ pub fn correlation_fixtures() -> Vec<(Pipeline, Vec<PipelineRun>)> {
 fn fixture() -> Option<(Pipeline, Vec<PipelineRun>)> {
     let repository = "git@github.com:acme/shop.git";
     let pipeline: types::Pipeline = serde_json::from_value(json!({
+        "slug": "shop",
         "name": "Shop",
         "repository": repository
     }))
@@ -30,7 +31,7 @@ fn fixture() -> Option<(Pipeline, Vec<PipelineRun>)> {
         "created_at": "2026-10-28T10:00:00Z",
         "started_at": "2026-10-28T10:00:05Z",
         "finished_at": "2026-10-28T10:03:00Z",
-        "pipeline": {"name": "Shop", "repository": repository}
+        "pipeline": {"slug": "shop", "name": "Shop", "repository": repository}
     }))
     .ok()?;
     let mapped = mapper::map_pipeline("acme", "shop", pipeline, Some(&build));

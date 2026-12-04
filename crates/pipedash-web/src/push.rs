@@ -48,10 +48,7 @@ fn spawn_worker(state: AppState, worker: Worker) {
         let mut jobs = JoinSet::new();
         loop {
             tokio::select! {
-                event = events.recv() => match event {
-                    Ok(_) if jobs.len() >= MAX_JOBS => {
-                        tracing::warn!("Dropping a push event, too many jobs in flight");
-                    }
+                event = events.recv(), if jobs.len() < MAX_JOBS => match event {
                     Ok(event) => start_job(&mut jobs, &state, worker, event),
                     Err(RecvError::Lagged(skipped)) => {
                         tracing::warn!(skipped, "The push worker missed events");

@@ -6,12 +6,10 @@ import { StandardModal } from '../../../components/common/StandardModal'
 import { LiveStatus, useErrorAnnouncement } from '../../../components/forms/LiveStatus'
 import { useFormEnterNavigation } from '../../../hooks/useFormEnterNavigation'
 import { useIsMobile, useMobileShell } from '../../../hooks/useIsMobile'
-import { usePlugins } from '../../../queries/usePluginsQueries'
 import { useNotificationStore } from '../../../stores/notificationStore'
 import type { Pipeline, TriggerResult, WorkflowParameter } from '../../../types/pipelines'
-import { displayWarningNotification, errorMessage } from '../../../utils/errorDisplay'
+import { errorMessage } from '../../../utils/errorDisplay'
 import { useFocusFirstInvalid } from '../../../utils/formFocus'
-import { getPluginByType } from '../../../utils/pluginHelpers'
 import { sameJson } from '../../../utils/sameJson'
 import { changePreference } from '../../notifications/queries/changePreference'
 import { useTriggerValidation } from '../hooks/useTriggerValidation'
@@ -52,8 +50,6 @@ export function TriggerWorkflowForm({ onClose, pipeline, onSuccess, rerunOf }: T
   const triggerMutation = useTriggerWorkflow()
   const { errors, checkAll, blur, change } = useTriggerValidation(pipeline.id, rerunOf)
   const announcement = useErrorAnnouncement(errors)
-  const { data: plugins } = usePlugins()
-  const asyncTrigger = !!getPluginByType(plugins, pipeline.provider_type)?.capabilities.async_trigger
   const notifyTriggeredRuns = useNotificationStore((state) => state.notifyTriggeredRuns)
   const setNotifyTriggeredRuns = useNotificationStore((state) => state.setNotifyTriggeredRuns)
   const watched = useNotificationStore((state) => state.pipelineStates[pipeline.id] === 'watching')
@@ -123,11 +119,6 @@ export function TriggerWorkflowForm({ onClose, pipeline, onSuccess, rerunOf }: T
 
     if (runNumber > 0) {
       onSuccess?.(pipeline.id, runNumber)
-    } else if (!asyncTrigger) {
-      displayWarningNotification(
-        'The workflow was triggered. Check the pipeline list for the new run.',
-        'Run number not available yet'
-      )
     }
 
     return IDLE_STATE
@@ -146,7 +137,7 @@ export function TriggerWorkflowForm({ onClose, pipeline, onSuccess, rerunOf }: T
     change(param.name, { ...paramValues, [param.name]: input })
   }
 
-  const triggerDisabled = !draft || !!fetchError || !!blockedReason
+  const triggerDisabled = !draft || !!blockedReason
   const submitLabel = copy?.label
 
   const footer = (close: () => void) => (
@@ -216,7 +207,7 @@ export function TriggerWorkflowForm({ onClose, pipeline, onSuccess, rerunOf }: T
           isMobile={isMobile}
           fields={fields}
         />
-        {draft && !fetchError && !watched && (
+        {draft && !watched && (
           <Checkbox
             mt="md"
             label="Notify me when it finishes"

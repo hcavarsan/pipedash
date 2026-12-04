@@ -240,6 +240,7 @@ pub(crate) struct StubProvider {
     pub(crate) provenance_calls: AtomicUsize,
     pub(crate) source_gate: Option<Arc<Gate>>,
     pub(crate) registry_login: Mutex<Option<pipedash_plugin_api::RegistryAuth>>,
+    pub(crate) trigger_result: Mutex<DomainResult<TriggerResult>>,
 }
 
 impl StubProvider {
@@ -302,6 +303,7 @@ impl StubProvider {
             provenance_calls: AtomicUsize::new(0),
             source_gate: None,
             registry_login: Mutex::new(None),
+            trigger_result: Mutex::new(Err(DomainError::NotSupported("stub".to_string()))),
         }
     }
 
@@ -565,7 +567,7 @@ impl Provider for StubProvider {
     }
 
     async fn trigger_pipeline(&self, _params: TriggerParams) -> DomainResult<TriggerResult> {
-        Err(DomainError::NotSupported("stub".to_string()))
+        self.trigger_result.lock().unwrap().clone()
     }
 
     async fn cancel_run(&self, _pipeline_id: &str, run_number: i64) -> DomainResult<()> {

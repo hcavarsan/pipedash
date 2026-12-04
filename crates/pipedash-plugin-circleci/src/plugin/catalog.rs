@@ -1,3 +1,12 @@
+use std::sync::{
+    Arc,
+    PoisonError,
+};
+use std::time::{
+    Duration,
+    Instant,
+};
+
 use pipedash_plugin_api::config::selected_items;
 use pipedash_plugin_api::pagination::paginate;
 use pipedash_plugin_api::support::{
@@ -14,6 +23,7 @@ use pipedash_plugin_api::{
 };
 
 use super::{
+    CachedProject,
     CircleCIPlugin,
     CONCURRENCY,
 };
@@ -27,17 +37,33 @@ use crate::{
     mapper,
 };
 
+const PROJECT_INFO_TTL: Duration = Duration::from_secs(300);
+
 impl CircleCIPlugin {
-    pub(super) async fn selected_projects(&self) -> PluginResult<Vec<Project>> {
-        let client = self.client()?;
-        let Some(selected) = selected_items(&self.config) else {
-            return client.fetch_projects().await;
-        };
-        let requests: Vec<_> = selected
-            .iter()
-            .map(|slug| client.fetch_project(slug))
-            .collect();
-        collect_tolerant(requests, CONCURRENCY, |_| {}).await
+    async fn selected_project(&self, slug: String) -> PluginResult<Arc<Project>> {
+        let cached = self
+            .project_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&slug)
+            .filter(|entry| Instant::now() < entry.expires_at)
+            .map(|entry| Arc::clone(&entry.project));
+        if let Some(project) = cached {
+            return Ok(project);
+        }
+
+        let project = Arc::new(self.client()?.fetch_project(&slug).await?);
+        self.project_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(
+                slug,
+                CachedProject {
+                    project: Arc::clone(&project),
+                    expires_at: Instant::now() + PROJECT_INFO_TTL,
+                },
+            );
+        Ok(project)
     }
 
     pub(super) async fn to_run(
@@ -102,9 +128,22 @@ impl CircleCIPlugin {
     }
 
     pub(super) async fn fetch_pipelines_impl(&self) -> PluginResult<Vec<Pipeline>> {
-        let projects = self.selected_projects().await?;
-        let requests: Vec<_> = projects
+        let (selected, followed) = if let Some(slugs) = selected_items(&self.config) {
+            let requests = slugs
+                .into_iter()
+                .map(|slug| self.selected_project(slug))
+                .collect();
+            (
+                collect_tolerant(requests, CONCURRENCY, |_| {}).await?,
+                Vec::new(),
+            )
+        } else {
+            (Vec::new(), self.client()?.fetch_projects().await?)
+        };
+        let requests: Vec<_> = selected
             .iter()
+            .map(Arc::as_ref)
+            .chain(&followed)
             .map(|project| self.project_pipeline(project))
             .collect();
         let pipelines = collect_tolerant(requests, CONCURRENCY, |_| {}).await?;

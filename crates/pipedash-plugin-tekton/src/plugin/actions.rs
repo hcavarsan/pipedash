@@ -117,15 +117,9 @@ impl TektonPlugin {
         let (namespace, pipeline_name) = config::parse_pipeline_id(pipeline_id)?;
         let client = self.client().await?;
 
-        let runs = client
-            .list_pipelineruns(&namespace, Some(&pipeline_name))
-            .await?;
+        let name = find_run(client, &namespace, &pipeline_name, run_number).await?;
 
-        let run = find_run(runs, run_number)?;
-
-        client
-            .cancel_pipelinerun(&namespace, &run.metadata.name)
-            .await?;
+        client.cancel_pipelinerun(&namespace, &name).await?;
 
         Ok(())
     }

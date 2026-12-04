@@ -141,7 +141,7 @@ fn run_observes_the_build_repository_and_commit() {
     let build = || {
         build_json(
             SHA,
-            r#"{"name": "Shop", "repository": "git@github.com:acme/shop.git"}"#,
+            r#"{"slug": "shop", "name": "Shop", "repository": "git@github.com:acme/shop.git"}"#,
         )
     };
 
@@ -160,7 +160,7 @@ fn a_symbolic_commit_keeps_the_repository_without_a_commit() {
     let run = build_to_pipeline_run(
         build_json(
             "HEAD",
-            r#"{"name": "Shop", "repository": "https://github.com/acme/shop"}"#,
+            r#"{"slug": "shop", "name": "Shop", "repository": "https://github.com/acme/shop"}"#,
         ),
         "acme__shop",
     );
@@ -169,7 +169,10 @@ fn a_symbolic_commit_keeps_the_repository_without_a_commit() {
 
 #[test]
 fn a_build_without_a_pipeline_repository_observes_no_source() {
-    for repository in [r#"{"name": "Shop", "repository": "not a url"}"#, "null"] {
+    for repository in [
+        r#"{"slug": "shop", "name": "Shop", "repository": "not a url"}"#,
+        "null",
+    ] {
         let run = build_to_pipeline_run(build_json(SHA, repository), "acme__shop");
         assert!(run.correlation.is_empty(), "{repository}");
     }
@@ -178,6 +181,7 @@ fn a_build_without_a_pipeline_repository_observes_no_source() {
 #[test]
 fn pipeline_observes_the_repository_of_its_definition() {
     let pipeline = |repository: &str| types::Pipeline {
+        slug: "shop".to_string(),
         name: "Shop".to_string(),
         repository: repository.to_string(),
     };
@@ -197,4 +201,12 @@ fn pipeline_observes_the_repository_of_its_definition() {
     assert!(map_pipeline("acme", "shop", pipeline("local-path"), None)
         .correlation
         .is_empty());
+}
+
+#[test]
+fn correlation_fixture_parses_and_carries_repository_and_commit() {
+    let (pipeline, runs) = crate::fixtures::correlation_fixtures().remove(0);
+
+    assert_eq!(pipeline.correlation, observed(None));
+    assert_eq!(runs[0].correlation, observed(Some(SHA)));
 }

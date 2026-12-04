@@ -20,7 +20,7 @@ import { MetricsCollectionFields, type RetentionMode } from './MetricsCollection
 import { MetricsStorageSection } from './MetricsStorageSection'
 import classes from './metrics.module.css'
 
-type MetricsConfigFormProps = MetricsConfigModalProps & { initial: ConfigSnapshot }
+type MetricsConfigFormProps = MetricsConfigModalProps & { initial: ConfigSnapshot; reloadError?: ReactNode }
 
 interface SaveState {
   error: string | null
@@ -55,7 +55,7 @@ async function confirmDisable(pipeline: boolean, mobileShell: boolean): Promise<
 }
 
 export function MetricsConfigForm(props: MetricsConfigFormProps): ReactNode {
-  const { opened, onClose, onConfigChange, initial } = props
+  const { opened, onClose, onConfigChange, initial, reloadError } = props
   const pipelineId = props.scope === 'pipeline' ? props.pipelineId : undefined
   const mobileShell = useMobileShell()
   const formId = useId()
@@ -209,6 +209,7 @@ export function MetricsConfigForm(props: MetricsConfigFormProps): ReactNode {
     >
       <form id={formId} ref={formRef} action={formAction} noValidate>
         <Stack gap={mobileShell ? 'lg' : 'sm'} className={mobileShell ? classes.num : undefined}>
+          {reloadError}
           <FormErrorDisplay
             title="Couldn't save metrics settings"
             globalError={sameJson(state.submitted, draftNow) ? state.error : null}

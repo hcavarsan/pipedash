@@ -59,12 +59,12 @@
   </tr>
   <tr>
     <td align="center" width="120"><img src="./.github/icons/act.svg" width="32" height="32" alt="" /><br><b>Act</b></td>
-    <td width="420">Start a workflow with inputs or cancel active runs in batches.</td>
+    <td width="420">Start a workflow with inputs, see the inputs a past run started with, or cancel active runs in batches.</td>
     <td width="264"><a href="https://pipedash.app/docs/features/trigger-and-cancel">Trigger and cancel</a></td>
   </tr>
   <tr>
     <td align="center" width="120"><img src="./.github/icons/notify.svg" width="32" height="32" alt="" /><br><b>Notify</b></td>
-    <td width="420">Get an alert when a pipeline fails, recovers, a run sits in the queue too long or the pipeline stops running on its usual schedule.</td>
+    <td width="420">Get alerts when pipelines fail, recover, wait too long in the queue or stop running on schedule, and send failure alerts to a team chat webhook without dropping them just because earlier sends are busy.</td>
     <td width="264"><a href="https://pipedash.app/docs/features/notifications">Notifications</a></td>
   </tr>
 </table>

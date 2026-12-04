@@ -22,7 +22,7 @@ function ConfigGate({ query, snapshot, ...props }: ConfigGateProps): ReactNode {
     setSession({ opened: props.opened, count: props.opened ? session.count + 1 : session.count })
   }
 
-  if (query.isError || !snapshot) {
+  if (!snapshot) {
     return (
       <StandardModal
         opened={props.opened}
@@ -47,7 +47,21 @@ function ConfigGate({ query, snapshot, ...props }: ConfigGateProps): ReactNode {
 
   return (
     <ErrorBoundary scope="feature" name="Metrics settings" resetKeys={[session.count]}>
-      <MetricsConfigForm key={session.count} {...props} initial={snapshot} />
+      <MetricsConfigForm
+        key={session.count}
+        {...props}
+        initial={snapshot}
+        reloadError={
+          query.isError && (
+            <ErrorState
+              title="Couldn't reload metrics settings"
+              error={query.error}
+              onRetry={() => query.refetch()}
+              retrying={query.isFetching}
+            />
+          )
+        }
+      />
     </ErrorBoundary>
   )
 }

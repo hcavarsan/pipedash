@@ -14,7 +14,10 @@ use crate::error::{
     PluginError,
     PluginResult,
 };
-use crate::http::from_status;
+use crate::http::{
+    from_status,
+    tls_error,
+};
 
 const MAX_RETRY_AFTER_SECONDS: u32 = 3600;
 
@@ -301,7 +304,10 @@ pub fn map_error(error: kube::Error, context: &str) -> PluginError {
         kube::Error::SerdeError(error) => {
             PluginError::SerializationError(format!("{context}: {error}"))
         }
-        other => PluginError::NetworkError(format!("{context}: {other}")),
+        other => match tls_error(&other) {
+            Some(reason) => PluginError::Tls(format!("{context}: {reason}")),
+            None => PluginError::NetworkError(format!("{context}: {other}")),
+        },
     }
 }
 

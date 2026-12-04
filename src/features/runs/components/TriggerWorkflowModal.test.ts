@@ -16,12 +16,14 @@ const state: {
   paramsFailure: boolean
   checkFailure: boolean
   triggerFailure: boolean
+  runNumber: number | null
 } = {
   params: [],
   values: {},
   paramsFailure: false,
   checkFailure: false,
   triggerFailure: false,
+  runNumber: 42,
 }
 const triggers: Record<string, unknown>[] = []
 Object.assign(window, {
@@ -62,7 +64,7 @@ Object.assign(window, {
             throw new Error('provider rejected the trigger')
           }
 
-          return { run_id: null, run_number: 42 }
+          return { run_id: null, run_number: state.runNumber }
         default:
           throw new Error(`Unexpected command: ${command}`)
       }
@@ -113,6 +115,7 @@ beforeEach(() => {
   state.paramsFailure = false
   state.checkFailure = false
   state.triggerFailure = false
+  state.runNumber = 42
   triggers.length = 0
   preferenceChanges.length = 0
   useNotificationStore.setState({
@@ -182,6 +185,23 @@ test('clicking the footer button submits the typed parameters', async () => {
     assert.equal(closed.value, true)
     assert.deepEqual(successes, [[pipeline.id, 42]])
   })
+})
+
+test('a trigger with no run number shows only the success notice', async (context) => {
+  const shown = context.mock.method(notifications, 'show')
+  const user = userEvent.setup({ document })
+  state.runNumber = null
+  const { successes, closed } = renderModal()
+
+  await user.type(await view().findByRole('textbox', { name: 'Branch' }), 'release')
+  await user.click(view().getByRole('button', { name: 'Trigger workflow' }))
+
+  await waitFor(() => assert.equal(closed.value, true))
+  assert.deepEqual(successes, [])
+  assert.deepEqual(
+    shown.mock.calls.map(({ arguments: [shownNotification] }) => shownNotification.title),
+    [pluginPresentationFixture().trigger.success.title]
+  )
 })
 
 test('clearing a number submits null while cleared strings and zero keep their values', async () => {
@@ -317,6 +337,48 @@ test('a background parameter refetch does not overwrite a dirty draft', async ()
   const refreshed = view().getByRole('textbox', { name: 'Ref name' })
   assert.ok(refreshed instanceof HTMLInputElement)
   assert.equal(refreshed.value, 'release')
+})
+
+test('a failed background parameter refetch keeps the typed draft on screen and triggerable', async () => {
+  const user = userEvent.setup({ document })
+  renderModal()
+
+  await user.type(await view().findByRole('textbox', { name: 'Branch' }), 'release')
+
+  state.paramsFailure = true
+  await act(async () => client.refetchQueries().catch(() => undefined))
+  await waitFor(() => assert.equal(client.getQueryState(['workflows', 'trigger', pipeline.id, null])?.status, 'error'))
+
+  view().getByText("Couldn't load workflow parameters")
+  const field = view().getByRole('textbox', { name: 'Branch' })
+  assert.ok(field instanceof HTMLInputElement)
+  assert.equal(field.value, 'release')
+  assert.equal(view().getAllByRole('button', { name: /retry|try again/i }).length, 1)
+
+  state.paramsFailure = false
+  await user.click(view().getByRole('button', { name: 'Trigger workflow' }))
+  await waitFor(() => assert.equal(triggers.length, 1))
+})
+
+test('the typed field keeps focus when a background refetch recovers from a failure', async () => {
+  const user = userEvent.setup({ document })
+  renderModal()
+
+  const field = await view().findByRole('textbox', { name: 'Branch' })
+  await user.type(field, 'release')
+  state.paramsFailure = true
+  await act(async () => client.refetchQueries().catch(() => undefined))
+  await view().findByText("Couldn't load workflow parameters")
+
+  const typed = view().getByRole('textbox', { name: 'Branch' })
+  await user.click(typed)
+  state.paramsFailure = false
+  state.params = [{ ...branchParam, label: 'Ref name' }]
+  await act(async () => client.refetchQueries())
+
+  assert.equal(await view().findByRole('textbox', { name: 'Ref name' }), typed)
+  assert.equal(document.activeElement, typed)
+  assert.equal(view().queryByText("Couldn't load workflow parameters"), null)
 })
 
 const pendingFinishes = () =>

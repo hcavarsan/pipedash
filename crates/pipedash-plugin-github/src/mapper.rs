@@ -138,6 +138,10 @@ pub(crate) fn workflow_pipeline(
     }
 }
 
+pub(crate) fn run_local_id(run: &types::Run) -> String {
+    format!("github-run-{}", run.id)
+}
+
 pub(crate) fn run_to_pipeline_run(
     run: types::Run, pipeline_id: &str, repo: Option<RepoId>, targets: Vec<TargetObservation>,
 ) -> PipelineRun {
@@ -187,7 +191,7 @@ pub(crate) fn run_to_pipeline_run(
             ..Correlation::single_source(repo, CommitSha::parse(&run.head_sha))
         },
         evidence: RunEvidence::default(),
-        id: format!("github-run-{}", run.id),
+        id: run_local_id(&run),
         pipeline_id: pipeline_id.to_string(),
         run_number: run.run_number,
         status,

@@ -183,12 +183,9 @@ plugin_impl!(TektonPlugin [
         let (namespace, pipeline_name) = config::parse_pipeline_id(pipeline_id)?;
         let client = self.client().await?;
 
-        let runs = client
-            .list_pipelineruns(&namespace, Some(&pipeline_name))
-            .await?;
-
-        let run = find_run(runs, run_number)?;
-        let tasks = optional_task_runs(client.list_taskruns(&namespace, &run.metadata.name).await)?;
+        let name = find_run(client, &namespace, &pipeline_name, run_number).await?;
+        let run = client.get_pipelinerun(&namespace, &name).await?;
+        let tasks = optional_task_runs(client.list_taskruns(&namespace, &name).await)?;
 
         Ok(mapper::runs::map_pipeline_run(&run, &tasks))
     }
