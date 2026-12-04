@@ -44,12 +44,12 @@
     "tailwindcss-animate": "^1.0.7"
   },
   "devDependencies": {
-    "@e2e-dev/web": "0.16.1",
+    "@e2e-dev/web": "0.17.2",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "e2e": "0.24.0",
+    "e2e": "0.26.1",
     "playwright": "1.65.1",
     "postcss": "^8.5.33",
     "tailwindcss": "^4.3.5",
