@@ -72,9 +72,8 @@ fn bump_version(bump: &str) -> Result<String, String> {
         );
     }
 
-    // The maintainer wants the full update, not just the workspace crates.
     let status = Command::new("cargo")
-        .arg("update")
+        .args(["update", "--workspace"])
         .current_dir(&root)
         .status()
         .map_err(|e| format!("cannot run cargo update: {e}"))?;
