@@ -139,11 +139,40 @@ async fn recorded_gitlab() -> (GitLabPlugin, Requests, tokio::task::JoinHandle<(
                     total = projects.len();
                     let page = query.get("page").unwrap().parse::<usize>().unwrap();
                     let page_size = query.get("per_page").unwrap().parse::<usize>().unwrap();
+                    if page * page_size < total {
+                        next_page = (page + 1).to_string();
+                    }
                     serde_json::Value::Array(
                         projects
                             .into_iter()
                             .skip((page - 1) * page_size)
                             .take(page_size)
+                            .collect(),
+                    )
+                }
+                "/api/v4/groups/99/projects" => {
+                    total = 150;
+                    let page = query.get("page").unwrap().parse::<usize>().unwrap();
+                    let page_size = query
+                        .get("per_page")
+                        .unwrap()
+                        .parse::<usize>()
+                        .unwrap()
+                        .min(100);
+                    if page * page_size < total {
+                        next_page = (page + 1).to_string();
+                    }
+                    serde_json::Value::Array(
+                        (1..=total)
+                            .skip((page - 1) * page_size)
+                            .take(page_size)
+                            .map(|id| {
+                                serde_json::json!({
+                                    "id": id, "name": format!("app-{id}"),
+                                    "name_with_namespace": format!("big / app-{id}"),
+                                    "web_url": format!("http://{addr}/big/app-{id}")
+                                })
+                            })
                             .collect(),
                     )
                 }
@@ -238,8 +267,7 @@ async fn subgroup_search_keeps_pagination_and_total_count() {
     let (plugin, server) = stub_gitlab().await;
     for (page, expected, has_more) in [
         (1, vec!["team/backend/api"], true),
-        (2, vec!["team/frontend/api"], true),
-        (3, vec![], false),
+        (2, vec!["team/frontend/api"], false),
     ] {
         let response = plugin
             .fetch_available_pipelines_filtered(
@@ -263,6 +291,37 @@ async fn subgroup_search_keeps_pagination_and_total_count() {
         assert_eq!(response.has_more, has_more);
     }
     server.abort();
+}
+
+#[tokio::test]
+async fn page_size_above_the_gitlab_cap_keeps_paging_to_the_last_project() {
+    let (plugin, requests, server) = recorded_gitlab().await;
+    let mut ids = Vec::new();
+    for (page, expected, has_more) in [(1, 100, true), (2, 50, false)] {
+        let response = plugin
+            .fetch_available_pipelines_filtered(
+                Some("99".to_string()),
+                None,
+                Some(PaginationParams {
+                    page,
+                    page_size: 200,
+                }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.items.len(), expected);
+        assert_eq!(response.has_more, has_more);
+        ids.extend(response.items.into_iter().map(|item| item.id));
+    }
+    server.abort();
+
+    ids.dedup();
+    assert_eq!(ids.len(), 150);
+    assert!(targets(&requests)
+        .await
+        .iter()
+        .filter(|target| target.starts_with("/api/v4/groups/99/projects"))
+        .all(|target| target.contains("per_page=100&")));
 }
 
 #[tokio::test]
