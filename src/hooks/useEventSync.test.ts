@@ -91,6 +91,34 @@ afterEach(async () => {
 
 after(() => GlobalRegistrator.unregister())
 
+test('an active pipeline list catches up on reconnect without a pipeline event', async () => {
+  const queryKey = queryKeys.pipelines.list({ providerId: pipeline.provider_id })
+  let serverStatus: Pipeline['status'] = 'running'
+  client.setQueryData(queryKey, [pipeline])
+  const list = new QueryObserver(client, {
+    queryKey,
+    queryFn: async () => [{ ...pipeline, status: serverStatus }],
+  })
+  stops.push(list.subscribe(() => undefined))
+  const first = await mountConnected()
+  assert.equal(list.getCurrentResult().data?.[0]?.status, 'running')
+
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    first.close()
+    serverStatus = 'success'
+    mock.timers.tick(1_000)
+  } finally {
+    mock.timers.reset()
+  }
+  await flush()
+  assert.equal(list.getCurrentResult().data?.[0]?.status, 'running')
+
+  assert.notEqual(openSocket(), first)
+  await flush()
+  assert.equal(list.getCurrentResult().data?.[0]?.status, 'success')
+})
+
 test('an event delivered after unmount but before registration settles is ignored', async () => {
   client.setQueryData(queryKeys.providers.list(), [])
   mount()

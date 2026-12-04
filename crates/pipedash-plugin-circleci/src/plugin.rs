@@ -1,5 +1,9 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    Mutex,
+};
+use std::time::Instant;
 
 use pipedash_plugin_api::config::{
     credential,
@@ -18,6 +22,7 @@ use tracing::{
 };
 
 use crate::client::CircleCIClient;
+use crate::types::Project;
 use crate::{
     config,
     log_dialect,
@@ -32,13 +37,19 @@ mod logs;
 const STEP_OUTPUT_LIMIT: usize = 32 * 1024 * 1024;
 const JOB_OUTPUT_LIMIT: usize = 128 * 1024 * 1024;
 
+struct CachedProject {
+    project: Arc<Project>,
+    expires_at: Instant,
+}
+
 plugin_struct!(
     CircleCIPlugin,
     CircleCIClient,
     metadata::create_metadata();
     base_url: String = config::DEFAULT_BASE_URL.to_string(),
     step_output_limit: usize = STEP_OUTPUT_LIMIT,
-    job_output_limit: usize = JOB_OUTPUT_LIMIT
+    job_output_limit: usize = JOB_OUTPUT_LIMIT,
+    project_cache: Mutex<HashMap<String, CachedProject>> = Mutex::default()
 );
 
 plugin_impl!(CircleCIPlugin [
@@ -96,6 +107,7 @@ plugin_impl!(CircleCIPlugin [
         let http_client = require_client(http_client)?;
 
         self.client = Some(CircleCIClient::new(http_client, token, &base_url)?);
+        self.project_cache = Mutex::default();
         self.base_url = base_url;
         self.config = config;
         Ok(())

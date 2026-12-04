@@ -22,8 +22,7 @@ import { isRemoteClient } from '@/services/connection'
 import { isOneOf } from '@/utils/isOneOf'
 import { getPlatformOverride, isDesktopTauri, isMobilePlatform, platform, setPlatformOverride } from '@/utils/platform'
 
-import { ErrorState } from '../../../components/common/ErrorState'
-import { LoadingState } from '../../../components/common/LoadingState'
+import { QueryBoundary } from '../../../components/common/QueryBoundary'
 import { LiveStatus } from '../../../components/forms/LiveStatus'
 import { IosGroup, IosRow } from '../../../components/ios/IosList'
 import { FieldRow, RowSelect, SwitchRow } from '../../../components/ios/mobileParts'
@@ -114,38 +113,32 @@ export function GeneralSection({ onRefresh }: GeneralSectionProps): ReactNode {
   const statusPagesChecked = generalMutation.isPending
     ? generalMutation.variables.status_pages_enabled
     : (general?.status_pages_enabled ?? false)
-  let statusPagesControl: ReactNode
-  if (generalQuery.isLoading) {
-    statusPagesControl = <LoadingState variant="compact" message="Loading provider status page setting…" />
-  } else if (generalQuery.error || !general) {
-    statusPagesControl = (
-      <ErrorState
-        title="Couldn't load provider status page setting"
-        error={generalQuery.error ?? 'The server did not return general settings.'}
-        onRetry={() => void generalQuery.refetch()}
-        retrying={generalQuery.isRefetching}
-      />
-    )
-  } else if (mobileShell) {
-    statusPagesControl = (
-      <SwitchRow
-        title="Check provider status pages"
-        checked={statusPagesChecked}
-        onChange={(event) => setStatusPages(event.currentTarget.checked)}
-        disabled={generalMutation.isPending}
-      />
-    )
-  } else {
-    statusPagesControl = (
-      <Switch
-        label="Check provider status pages"
-        description="Reads the public status page of each provider, or the one you configured. No credentials are sent."
-        checked={statusPagesChecked}
-        onChange={(event) => setStatusPages(event.currentTarget.checked)}
-        disabled={generalMutation.isPending}
-      />
-    )
-  }
+  const statusPagesSwitch = mobileShell ? (
+    <SwitchRow
+      title="Check provider status pages"
+      checked={statusPagesChecked}
+      onChange={(event) => setStatusPages(event.currentTarget.checked)}
+      disabled={generalMutation.isPending}
+    />
+  ) : (
+    <Switch
+      label="Check provider status pages"
+      description="Reads the public status page of each provider, or the one you configured. No credentials are sent."
+      checked={statusPagesChecked}
+      onChange={(event) => setStatusPages(event.currentTarget.checked)}
+      disabled={generalMutation.isPending}
+    />
+  )
+  const statusPagesControl = (
+    <QueryBoundary
+      query={generalQuery}
+      variant="compact"
+      loading="Loading provider status page setting…"
+      failure="Couldn't load provider status page setting"
+    >
+      {() => statusPagesSwitch}
+    </QueryBoundary>
+  )
 
   const proxyForm = general && (
     <ProxySettingsForm

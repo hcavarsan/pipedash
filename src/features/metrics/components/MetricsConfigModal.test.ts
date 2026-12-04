@@ -16,10 +16,15 @@ const saves: Array<Record<string, unknown>> = []
 const flushes: Array<Record<string, unknown>> = []
 let saveFailure: string | null = null
 let flushFailure: string | null = null
+let readFailure = false
 
 mockIPC((command, args) => {
   switch (command) {
     case 'get_pipeline_metrics_config':
+      if (readFailure) {
+        throw new Error('Server unreachable')
+      }
+
       return { pipeline_id: 'p1', enabled: true, retention_days: 30 }
     case 'get_metrics_storage_stats':
       return {
@@ -73,6 +78,7 @@ afterEach(async () => {
   flushes.length = 0
   saveFailure = null
   flushFailure = null
+  readFailure = false
   mock.restoreAll()
 })
 
@@ -236,4 +242,23 @@ test('a rejected save hides its error as soon as the draft changes, without a ne
 
   await waitFor(() => assert.equal(view().queryAllByText(/disk is full/i).length, 0))
   assert.equal(saves.length, 1)
+})
+
+test('a failed reload keeps the open form and its draft and shows the error with Retry', async () => {
+  const user = userEvent.setup({ document })
+
+  renderModal()
+
+  const toggle = await view().findByLabelText('Enable metrics')
+  await user.click(toggle)
+  readFailure = true
+  await act(async () => {
+    await client.invalidateQueries()
+  })
+
+  assert.ok(await view().findByText("Couldn't reload metrics settings"))
+  assert.ok(view().getByRole('button', { name: /retry/i }))
+  const kept = view().getByLabelText('Enable metrics')
+  assert.ok(kept instanceof HTMLInputElement)
+  assert.equal(kept.checked, false)
 })

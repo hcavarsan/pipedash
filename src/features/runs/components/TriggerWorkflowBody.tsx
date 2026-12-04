@@ -22,29 +22,38 @@ export function TriggerWorkflowBody({
   retrying,
   onRetry,
   ready,
+  ...content
+}: TriggerWorkflowBodyProps): ReactNode {
+  const alert = fetchError && (
+    <ErrorState
+      title="Couldn't load workflow parameters"
+      error={fetchError}
+      hint={ready ? undefined : "The workflow can't be triggered until its parameters load."}
+      onRetry={onRetry}
+      retrying={retrying}
+    />
+  )
+
+  if (!ready) {
+    return alert || <LoadingState message="Loading workflow parameters…" />
+  }
+
+  return (
+    <Stack gap="md">
+      {alert}
+      <TriggerWorkflowContent {...content} />
+    </Stack>
+  )
+}
+
+function TriggerWorkflowContent({
   blockedReason,
   note,
   parameterCount,
   mobileShell,
   isMobile,
   fields,
-}: TriggerWorkflowBodyProps): ReactNode {
-  if (fetchError) {
-    return (
-      <ErrorState
-        title="Couldn't load workflow parameters"
-        error={fetchError}
-        hint="The workflow can't be triggered until its parameters load."
-        onRetry={onRetry}
-        retrying={retrying}
-      />
-    )
-  }
-
-  if (!ready) {
-    return <LoadingState message="Loading workflow parameters…" />
-  }
-
+}: Omit<TriggerWorkflowBodyProps, 'fetchError' | 'retrying' | 'onRetry' | 'ready'>): ReactNode {
   if (blockedReason || (note && parameterCount === 0)) {
     return (
       <Text size="sm" c={blockedReason ? 'orange' : 'dimmed'}>
