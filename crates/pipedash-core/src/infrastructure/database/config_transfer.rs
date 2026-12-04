@@ -95,7 +95,10 @@ pub(super) async fn import_config(
             .map_err(|e| DomainError::DatabaseError(format!("Failed to check existing: {}", e)))?;
 
         let new_id = match existing {
-            Some(existing_id) => existing_id,
+            Some(existing_id) => {
+                backend.update_provider(existing_id, provider).await?;
+                existing_id
+            }
             None => backend.create_provider(provider).await?,
         };
 
