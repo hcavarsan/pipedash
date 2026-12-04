@@ -7,6 +7,7 @@ use reqwest::{
     Url,
 };
 
+use super::LOG_CHUNK_STALL_TIMEOUT;
 use crate::error::{
     PluginError,
     PluginResult,
@@ -19,16 +20,19 @@ pub async fn send_log(
     retry: &RetryPolicy, url: &Url, from: Option<u64>, gone: &str,
     build: impl Fn() -> RequestBuilder,
 ) -> PluginResult<Response> {
-    let response = retry
-        .retry_unsent(url, || {
-            let request = build().timeout(LOG_REQUEST_TIMEOUT);
-            match from {
-                Some(from) => request.header(RANGE, format!("bytes={from}-")),
-                None => request,
-            }
-            .send()
-        })
-        .await?;
+    let attempts = retry.retry_unsent(url, || {
+        let request = build().timeout(LOG_REQUEST_TIMEOUT);
+        match from {
+            Some(from) => request.header(RANGE, format!("bytes={from}-")),
+            None => request,
+        }
+        .send()
+    });
+    let response = tokio::time::timeout(LOG_CHUNK_STALL_TIMEOUT, attempts)
+        .await
+        .map_err(|_| {
+            PluginError::NetworkError("Log server did not respond for 60 seconds".into())
+        })??;
 
     if matches!(response.status().as_u16(), 404 | 410) {
         return Err(PluginError::PipelineNotFound(gone.to_string()));

@@ -339,6 +339,48 @@ test('a background parameter refetch does not overwrite a dirty draft', async ()
   assert.equal(refreshed.value, 'release')
 })
 
+test('a failed background parameter refetch keeps the typed draft on screen and triggerable', async () => {
+  const user = userEvent.setup({ document })
+  renderModal()
+
+  await user.type(await view().findByRole('textbox', { name: 'Branch' }), 'release')
+
+  state.paramsFailure = true
+  await act(async () => client.refetchQueries().catch(() => undefined))
+  await waitFor(() => assert.equal(client.getQueryState(['workflows', 'trigger', pipeline.id, null])?.status, 'error'))
+
+  view().getByText("Couldn't load workflow parameters")
+  const field = view().getByRole('textbox', { name: 'Branch' })
+  assert.ok(field instanceof HTMLInputElement)
+  assert.equal(field.value, 'release')
+  assert.equal(view().getAllByRole('button', { name: /retry|try again/i }).length, 1)
+
+  state.paramsFailure = false
+  await user.click(view().getByRole('button', { name: 'Trigger workflow' }))
+  await waitFor(() => assert.equal(triggers.length, 1))
+})
+
+test('the typed field keeps focus when a background refetch recovers from a failure', async () => {
+  const user = userEvent.setup({ document })
+  renderModal()
+
+  const field = await view().findByRole('textbox', { name: 'Branch' })
+  await user.type(field, 'release')
+  state.paramsFailure = true
+  await act(async () => client.refetchQueries().catch(() => undefined))
+  await view().findByText("Couldn't load workflow parameters")
+
+  const typed = view().getByRole('textbox', { name: 'Branch' })
+  await user.click(typed)
+  state.paramsFailure = false
+  state.params = [{ ...branchParam, label: 'Ref name' }]
+  await act(async () => client.refetchQueries())
+
+  assert.equal(await view().findByRole('textbox', { name: 'Ref name' }), typed)
+  assert.equal(document.activeElement, typed)
+  assert.equal(view().queryByText("Couldn't load workflow parameters"), null)
+})
+
 const pendingFinishes = () =>
   preferenceChanges.flatMap((change) => (change.type === 'watch_next_finish' ? [change.pipeline_id] : []))
 

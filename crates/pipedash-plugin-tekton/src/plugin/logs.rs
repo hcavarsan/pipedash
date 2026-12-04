@@ -21,15 +21,17 @@ use crate::{
     config,
     log_dialect,
     mapper,
-    types,
 };
 
-pub(super) fn find_run(
-    runs: Vec<types::TektonPipelineRun>, run_number: i64,
-) -> PluginResult<types::TektonPipelineRun> {
-    let mut matching: Vec<_> = runs
+pub(super) async fn find_run(
+    client: &client::TektonClient, namespace: &str, pipeline_name: &str, run_number: i64,
+) -> PluginResult<String> {
+    let mut matching: Vec<_> = client
+        .list_pipelinerun_metadata(namespace, pipeline_name)
+        .await?
         .into_iter()
         .filter(|r| mapper::run_number(&r.metadata) == run_number)
+        .map(|r| r.metadata.name)
         .collect();
 
     match matching.len() {
@@ -37,13 +39,10 @@ pub(super) fn find_run(
             "PipelineRun #{run_number} not found"
         ))),
         1 => Ok(matching.remove(0)),
-        _ => {
-            let names: Vec<_> = matching.iter().map(|r| r.metadata.name.as_str()).collect();
-            Err(PluginError::ApiError(format!(
-                "PipelineRuns {} share run number {run_number}. Use kubectl to pick one",
-                names.join(", ")
-            )))
-        }
+        _ => Err(PluginError::ApiError(format!(
+            "PipelineRuns {} share run number {run_number}. Use kubectl to pick one",
+            matching.join(", ")
+        ))),
     }
 }
 

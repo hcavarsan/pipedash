@@ -161,3 +161,45 @@ fn resource_names_are_dot_separated_dns_labels() {
         assert!(!is_resource_name(rejected), "{rejected:?} must be rejected");
     }
 }
+
+fn spawn_untrusted_api_server() -> u16 {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let cert = rustls::pki_types::CertificateDer::from(
+        include_bytes!("../../tests/fixtures/self_signed_cert.der").to_vec(),
+    );
+    let key = rustls::pki_types::PrivateKeyDer::Pkcs8(
+        include_bytes!("../../tests/fixtures/self_signed_key.der")
+            .to_vec()
+            .into(),
+    );
+    let server = std::sync::Arc::new(
+        rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert], key)
+            .unwrap(),
+    );
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            if let Ok(mut conn) = rustls::ServerConnection::new(server) {
+                let _ = conn.complete_io(&mut stream);
+            }
+        }
+    });
+    port
+}
+
+#[tokio::test]
+async fn untrusted_api_server_certificate_maps_to_tls_with_its_reason() {
+    let port = spawn_untrusted_api_server();
+    let config = kube::Config::new(format!("https://localhost:{port}").parse().unwrap());
+    let client = kube::Client::try_from(config).unwrap();
+    let err = client.apiserver_version().await.unwrap_err();
+    let mapped = map_error(err, "list pipelineruns");
+    let PluginError::Tls(message) = mapped else {
+        panic!("expected a TLS error, got {mapped:?}");
+    };
+    assert!(message.starts_with("list pipelineruns: "), "{message}");
+    assert!(message.contains("certificate"), "{message}");
+}
