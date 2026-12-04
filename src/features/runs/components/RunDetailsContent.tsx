@@ -10,6 +10,7 @@ import { TYPOGRAPHY } from '../../../theme/typography'
 import type { PipelineRun } from '../../../types/pipelines'
 import type { PluginPresentation } from '../../../types/plugin_presentation'
 import { isLiveRun } from '../../../utils/runTiming'
+import { CommitLocationsSection } from './CommitLocationsSection'
 import { RunDetailFields, useDetailRows } from './RunDetailFields'
 import { RunInputs } from './RunInputs'
 
@@ -125,6 +126,7 @@ function LoadedRunDetails({
           isMobile={isMobile}
         />
       )}
+      <CommitLocationsSection pipelineId={pipelineId} runNumber={runNumber} failed={run.status === 'failed'} />
       {children}
     </Stack>
   )
