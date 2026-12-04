@@ -9,7 +9,7 @@ use pipedash_plugin_api::PluginError;
 use super::*;
 use crate::test_support::{
     stub_server,
-    stub_server_with_head,
+    stub_server_holding,
     Reply,
 };
 
@@ -54,6 +54,10 @@ fn created(_: &str) -> Reply {
 }
 
 fn client_at(server_url: String) -> JenkinsClient {
+    client_with_timeout(server_url, Duration::from_millis(300))
+}
+
+fn client_with_timeout(server_url: String, timeout: Duration) -> JenkinsClient {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let http_client = Client::builder()
         .timeout(Duration::from_millis(300))
@@ -233,17 +237,20 @@ async fn sibling_folders_are_read_side_by_side() {
         org_folder_of_eight_projects(path)
     })
     .await;
+    let client = client_with_timeout(server_url, Duration::from_secs(60));
 
-    let jobs = client_at(server_url).discover_all_jobs().await.unwrap();
+    let jobs = tokio::time::timeout(Duration::from_secs(30), client.discover_all_jobs())
+        .await
+        .unwrap_or_else(|_| {
+            panic!(
+                "sibling folder reads never overlapped, {} requests arrived",
+                requests.load(Ordering::SeqCst)
+            )
+        })
+        .unwrap();
 
-    let arrivals = arrivals.lock().unwrap();
-    let spread = *arrivals.iter().max().unwrap() - *arrivals.iter().min().unwrap();
     assert_eq!(jobs.len(), 8);
-    assert_eq!(arrivals.len(), 8);
-    assert!(
-        spread < delay,
-        "sibling folder reads spread over {spread:?}"
-    );
+    assert_eq!(requests.load(Ordering::SeqCst), 10);
 }
 
 fn build_list(key: &str, count: i64) -> String {

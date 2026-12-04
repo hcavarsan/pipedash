@@ -1,3 +1,4 @@
+use std::future::Future;
 use std::sync::atomic::{
     AtomicUsize,
     Ordering,
@@ -58,13 +59,26 @@ pub(crate) async fn stub_server_with_head<F>(
 where
     F: Fn(&str, &str) -> Reply + Send + Sync + 'static,
 {
+    stub_server_holding(requests, reply, move |_| tokio::time::sleep(delay)).await
+}
+
+pub(crate) async fn stub_server_holding<F, H, W>(
+    requests: Arc<AtomicUsize>, reply: F, hold: H,
+) -> String
+where
+    F: Fn(&str, &str) -> Reply + Send + Sync + 'static,
+    H: Fn(&str) -> W + Send + Sync + 'static,
+    W: Future<Output = ()> + Send + 'static,
+{
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let reply = Arc::new(reply);
+    let hold = Arc::new(hold);
     tokio::spawn(async move {
         while let Ok((mut stream, _)) = listener.accept().await {
             let requests = requests.clone();
             let reply = reply.clone();
+            let hold = hold.clone();
             tokio::spawn(async move {
                 let Some(head) = read_request(&mut stream).await else {
                     return;
@@ -76,7 +90,7 @@ where
                     .and_then(|line| line.split_whitespace().nth(1))
                     .unwrap_or("/");
                 let reply = (*reply)(path, &head);
-                tokio::time::sleep(delay).await;
+                (*hold)(path).await;
                 let response = format!(
                     "HTTP/1.1 {}\r\n{}Content-Length: {}\r\nConnection: close\r\n\r\n{}",
                     reply.status,
