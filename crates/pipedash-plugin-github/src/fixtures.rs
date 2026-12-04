@@ -45,13 +45,20 @@ fn run() -> serde_json::Value {
 }
 
 fn deployments() -> serde_json::Value {
+    let status = |run_id: u64| serde_json::json!([{"log_url": format!("https://github.test/acme/app/actions/runs/{run_id}")}]);
     serde_json::json!([
-        {"environment": "production", "created_at": "2026-10-20T10:05:00Z"},
         {
-            "environment": "preview-7", "created_at": "2026-10-20T10:04:00Z",
-            "transient_environment": true
+            "id": 1, "environment": "production", "created_at": "2026-10-20T10:05:00Z",
+            "statuses": status(9001)
         },
-        {"environment": "staging", "created_at": "2026-10-19T10:04:00Z"}
+        {
+            "id": 2, "environment": "preview-7", "created_at": "2026-10-20T10:04:00Z",
+            "transient_environment": true, "statuses": status(9001)
+        },
+        {
+            "id": 3, "environment": "staging", "created_at": "2026-10-20T10:04:00Z",
+            "statuses": status(9002)
+        }
     ])
 }
 
@@ -66,9 +73,7 @@ pub fn correlation_fixtures() -> Vec<(Pipeline, Vec<PipelineRun>)> {
 
     let repo = RepoId::from_host_path("github.test", "acme/app");
     let targets = ClusterId::from_host("github.test/acme/app")
-        .map(|cluster| {
-            correlation::deployment_targets(&cluster, run.created_at, run.updated_at, &deployments)
-        })
+        .map(|cluster| correlation::deployment_targets(&cluster, run.id.0, &deployments))
         .unwrap_or_default();
     let pipeline = mapper::workflow_pipeline(
         "acme",

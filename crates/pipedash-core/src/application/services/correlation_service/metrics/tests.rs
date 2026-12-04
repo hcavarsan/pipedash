@@ -153,9 +153,14 @@ impl Fixture {
     }
 
     async fn consumed(&self, run_number: i64, digest: &str) {
+        self.consumed_on(&self.deploy_pipeline(), run_number, digest)
+            .await;
+    }
+
+    async fn consumed_on(&self, pipeline_id: &str, run_number: i64, digest: &str) {
         let row = ArtifactObservationRow {
             provider_id: self.provider,
-            subject_id: self.deploy_pipeline(),
+            subject_id: pipeline_id.into(),
             run_number,
             relation: "consumed".into(),
             ordinal: 0,
@@ -168,7 +173,7 @@ impl Fixture {
         self.service
             .store
             .conn()
-            .replace_artifact_observations(&self.deploy_pipeline(), run_number, "provider", &[row])
+            .replace_artifact_observations(pipeline_id, run_number, "provider", &[row])
             .await
             .unwrap();
     }
@@ -411,6 +416,78 @@ async fn rollback_marks_change_failed() {
     f.consumed(1, "a").await;
     f.consumed(2, "b").await;
     f.consumed(3, "a").await;
+    let metrics = f.metrics().await;
+    let rate = metric(&metrics, MetricId::ChangeFailureRate);
+    assert_eq!(rate.value, Some(50.0));
+    assert_eq!(rate.coverage.counted, 2);
+}
+
+#[tokio::test]
+async fn staggered_rollout_across_targets_is_not_a_rollback() {
+    let f = Fixture::new().await;
+    f.window(at(9, 0), at(15, 0)).await;
+    let us = format!("stub__{}__api-us", f.provider);
+    let us_deploy = |run_number, deployed| {
+        stage(
+            "deploy",
+            "prod",
+            us.clone(),
+            run_number,
+            (deployed, Some(deployed)),
+            "success",
+            (false, false, false),
+        )
+    };
+    f.change(
+        "a",
+        None,
+        vec![
+            f.success_only("prod", 1, at(10, 0)),
+            us_deploy(1, at(12, 0)),
+        ],
+    )
+    .await;
+    f.change("b", None, vec![f.success_only("prod", 2, at(11, 0))])
+        .await;
+    f.consumed(1, "a").await;
+    f.consumed(2, "b").await;
+    f.consumed_on(&us, 1, "a").await;
+    let metrics = f.metrics().await;
+    let rate = metric(&metrics, MetricId::ChangeFailureRate);
+    assert_eq!(rate.value, Some(0.0));
+    assert_eq!(rate.coverage.counted, 2);
+}
+
+#[tokio::test]
+async fn rollback_on_one_target_counts_while_another_target_rolls_out() {
+    let f = Fixture::new().await;
+    f.window(at(9, 0), at(15, 0)).await;
+    let us = format!("stub__{}__api-us", f.provider);
+    let us_deploy = stage(
+        "deploy",
+        "prod",
+        us.clone(),
+        1,
+        (at(10, 30), Some(at(10, 30))),
+        "success",
+        (false, false, false),
+    );
+    f.change(
+        "a",
+        None,
+        vec![
+            f.success_only("prod", 1, at(10, 0)),
+            f.success_only("prod", 3, at(12, 0)),
+            us_deploy,
+        ],
+    )
+    .await;
+    f.change("b", None, vec![f.success_only("prod", 2, at(11, 0))])
+        .await;
+    f.consumed(1, "a").await;
+    f.consumed(2, "b").await;
+    f.consumed(3, "a").await;
+    f.consumed_on(&us, 1, "a").await;
     let metrics = f.metrics().await;
     let rate = metric(&metrics, MetricId::ChangeFailureRate);
     assert_eq!(rate.value, Some(50.0));

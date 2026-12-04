@@ -160,8 +160,14 @@ impl ProviderService {
         }
 
         let token_store = config_state.token_store();
-        let mut reload = self.stage_providers(&changed, token_store.as_ref()).await?;
-        let removed = match self.remove_dropped_file_providers(&loaded.providers).await {
+        let dropped = self.dropped_file_providers(&loaded.providers).await?;
+        let mut reload = self
+            .stage_providers(&changed, &dropped, token_store.as_ref())
+            .await?;
+        let removed = match self
+            .remove_dropped_file_providers(&loaded.providers, dropped)
+            .await
+        {
             Ok(removed) => removed,
             Err(error) => return Err(self.unstage(reload, error).await),
         };
@@ -222,19 +228,33 @@ impl ProviderService {
         config_state.get().await.general.clone()
     }
 
-    async fn remove_dropped_file_providers(
+    async fn dropped_file_providers(
         &self, file: &IndexMap<String, ProviderFileConfig>,
-    ) -> DomainResult<Vec<String>> {
-        let backend = self.repository.config_backend();
-        let listed: Vec<String> = file.keys().cloned().collect();
-        backend.mark_config_file_providers(&listed).await?;
+    ) -> DomainResult<Vec<(i64, String)>> {
+        let listed = self
+            .repository
+            .config_backend()
+            .list_config_file_providers()
+            .await?;
 
-        let mut removed = Vec::new();
-        for (id, name) in backend.list_config_file_providers().await? {
-            if file.contains_key(&name) {
-                continue;
-            }
-            self.remove_provider_locked(id).await?;
+        Ok(listed
+            .into_iter()
+            .filter(|(_, name)| !file.contains_key(name))
+            .collect())
+    }
+
+    async fn remove_dropped_file_providers(
+        &self, file: &IndexMap<String, ProviderFileConfig>, dropped: Vec<(i64, String)>,
+    ) -> DomainResult<Vec<String>> {
+        let listed: Vec<String> = file.keys().cloned().collect();
+        self.repository
+            .config_backend()
+            .mark_config_file_providers(&listed)
+            .await?;
+
+        let mut removed = Vec::with_capacity(dropped.len());
+        for (id, name) in dropped {
+            self.remove_provider_reserved(id).await?;
             if let Some(applications) = self.applications.get() {
                 applications.provider_removed(id).await;
             }

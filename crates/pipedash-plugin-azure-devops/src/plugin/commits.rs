@@ -37,21 +37,51 @@ fn commit_info(commit: GitCommit) -> PluginResult<CommitInfo> {
     })
 }
 
+const MIN_ABBREVIATION: usize = 7;
+const FULL_SHA: usize = 40;
+
+fn abbreviation(rev: &str) -> Option<String> {
+    let prefix = rev.trim().to_ascii_lowercase();
+    let hex = (MIN_ABBREVIATION..FULL_SHA).contains(&prefix.len())
+        && prefix.bytes().all(|b| b.is_ascii_hexdigit());
+    hex.then_some(prefix)
+}
+
 impl AzureDevOpsPlugin {
+    async fn commit_id_of(&self, git: &config::GitRepo, rev: &str) -> PluginResult<String> {
+        if let Some(sha) = CommitSha::parse(rev) {
+            return Ok(sha.as_str().to_string());
+        }
+        let client = self.client()?;
+        if let Some(prefix) = abbreviation(rev) {
+            let mut ids = client
+                .commit_ids_with_prefix(&git.project, &git.name, &prefix)
+                .await?;
+            match ids.len() {
+                0 => {}
+                1 => return Ok(ids.swap_remove(0)),
+                _ => {
+                    return Err(PluginError::PipelineNotFound(format!(
+                        "{rev} matches several commits of {}",
+                        git.name
+                    )))
+                }
+            }
+        }
+        client
+            .branch_head(&git.project, &git.name, rev)
+            .await?
+            .ok_or_else(|| {
+                PluginError::PipelineNotFound(format!("{rev} is not a branch of {}", git.name))
+            })
+    }
+
     pub(super) async fn resolve_commit_impl(
         &self, repo: &RepoId, rev: &str,
     ) -> PluginResult<CommitInfo> {
         let client = self.client()?;
         let git = config::git_repo(repo, &self.organization)?;
-        let commit_id = match CommitSha::parse(rev) {
-            Some(sha) => sha.as_str().to_string(),
-            None => client
-                .branch_head(&git.project, &git.name, rev)
-                .await?
-                .ok_or_else(|| {
-                    PluginError::PipelineNotFound(format!("{rev} is not a branch of {}", git.name))
-                })?,
-        };
+        let commit_id = self.commit_id_of(&git, rev).await?;
         commit_info(
             client
                 .get_commit(&git.project, &git.name, &commit_id)

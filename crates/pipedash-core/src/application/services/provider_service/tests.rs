@@ -1751,6 +1751,44 @@ async fn test_apply_config_file_removes_a_deleted_block_and_keeps_ui_providers()
 }
 
 #[tokio::test]
+async fn a_reload_changing_one_provider_and_removing_another_cannot_deadlock_a_tag_lookup() {
+    let h = Harness::new().await;
+    config_file(&h, &[("ci-a", "CI A", 30), ("ci-b", "CI B", 30)]);
+    h.provider_service
+        .apply_config_file(&h.config_state)
+        .await
+        .unwrap();
+    let a = provider_id(&h, "ci-a").await.unwrap();
+    let b = provider_id(&h, "ci-b").await.unwrap();
+    assert!(a < b);
+
+    let first = h.provider_service.commit_lock(a).lock_owned().await;
+    config_file(&h, &[("ci-b", "CI B", 60)]);
+    let lookup = async {
+        let second = h.provider_service.commit_lock(b);
+        for _ in 0..60 {
+            if second.try_lock().is_err() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let _second = second.lock().await;
+        drop(first);
+    };
+    let reload = h.provider_service.apply_config_file(&h.config_state);
+
+    let (applied, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(reload, lookup)
+    })
+    .await
+    .expect("the reload and the tag lookup deadlocked");
+
+    let applied = applied.unwrap();
+    assert_eq!(applied.updated, ["ci-b"]);
+    assert_eq!(applied.removed, ["ci-a"]);
+}
+
+#[tokio::test]
 async fn test_block_deleted_while_stopped_is_removed_on_the_next_start() {
     let h = Harness::new().await;
     config_file(&h, &[("ci-a", "CI A", 30), ("ci-b", "CI B", 30)]);

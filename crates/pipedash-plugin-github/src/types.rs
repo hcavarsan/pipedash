@@ -19,10 +19,21 @@ pub(crate) struct PendingEnvironment {
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct Deployment {
+    pub id: u64,
     pub environment: String,
     pub created_at: DateTime<Utc>,
     #[serde(default)]
     pub transient_environment: Option<bool>,
+    #[serde(default)]
+    pub statuses: Vec<DeploymentStatus>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct DeploymentStatus {
+    #[serde(default)]
+    pub log_url: Option<String>,
+    #[serde(default)]
+    pub target_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

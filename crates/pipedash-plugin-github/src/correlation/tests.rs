@@ -1,33 +1,34 @@
 use super::*;
 
 fn deployments() -> Vec<types::Deployment> {
+    let status = |run_id: u64| serde_json::json!([{"log_url": format!("https://github.test/acme/app/actions/runs/{run_id}/job/5")}]);
     serde_json::from_value(serde_json::json!([
-        {"environment": "production", "created_at": "2026-10-20T10:05:00Z"},
-        {"environment": "production", "created_at": "2026-10-20T10:06:00Z"},
+        {"id": 1, "environment": "production", "statuses": status(9001), "created_at": "2026-10-20T10:05:00Z"},
+        {"id": 2, "environment": "production", "statuses": status(9001), "created_at": "2026-10-20T10:06:00Z"},
         {
-            "environment": "preview-7", "created_at": "2026-10-20T10:04:00Z",
-            "transient_environment": true
+            "id": 3, "environment": "preview-7", "created_at": "2026-10-20T10:04:00Z",
+            "transient_environment": true, "statuses": status(9001)
         },
-        {"environment": "staging", "created_at": "2026-10-19T10:04:00Z"},
-        {"environment": "", "created_at": "2026-10-20T10:04:00Z"}
+        {"id": 4, "environment": "staging", "statuses": status(9002), "created_at": "2026-10-20T10:04:00Z"},
+        {
+            "id": 5, "environment": "qa", "created_at": "2026-10-20T10:04:00Z",
+            "statuses": [{"log_url": "https://ci.example/runs/9001"}]
+        },
+        {"id": 6, "environment": "dev", "created_at": "2026-10-20T10:04:00Z"},
+        {"id": 7, "environment": "", "statuses": status(9001), "created_at": "2026-10-20T10:04:00Z"}
     ]))
     .unwrap()
 }
 
-fn at(value: &str) -> DateTime<Utc> {
+fn at(value: &str) -> chrono::DateTime<chrono::Utc> {
     value.parse().unwrap()
 }
 
 #[test]
-fn deployments_inside_the_run_window_become_sorted_targets() {
+fn only_the_deployments_created_by_the_run_become_sorted_targets() {
     let cluster = ClusterId::from_host("github.test/acme/app").unwrap();
 
-    let targets = deployment_targets(
-        &cluster,
-        at("2026-10-20T10:00:00Z"),
-        at("2026-10-20T10:10:00Z"),
-        &deployments(),
-    );
+    let targets = deployment_targets(&cluster, 9001, &deployments());
 
     assert_eq!(
         targets,
@@ -49,17 +50,24 @@ fn deployments_inside_the_run_window_become_sorted_targets() {
 }
 
 #[test]
-fn deployments_outside_the_run_window_are_not_the_runs() {
+fn a_run_whose_id_only_shares_a_prefix_gets_no_targets() {
     let cluster = ClusterId::from_host("github.test/acme/app").unwrap();
 
-    let targets = deployment_targets(
-        &cluster,
-        at("2026-10-20T11:00:00Z"),
-        at("2026-10-20T11:10:00Z"),
-        &deployments(),
-    );
+    assert!(deployment_targets(&cluster, 900, &deployments()).is_empty());
+}
 
-    assert!(targets.is_empty());
+#[test]
+fn the_target_url_alone_links_a_deployment_to_its_run() {
+    let deployment: types::Deployment = serde_json::from_value(serde_json::json!({
+        "id": 1, "environment": "production", "created_at": "2026-10-20T10:05:00Z",
+        "statuses": [
+            {"log_url": "", "target_url": "https://github.test/acme/app/actions/runs/9001"}
+        ]
+    }))
+    .unwrap();
+
+    assert!(created_by_run(9001, &deployment));
+    assert!(!created_by_run(9002, &deployment));
 }
 
 #[test]

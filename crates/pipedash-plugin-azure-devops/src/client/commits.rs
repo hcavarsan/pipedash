@@ -46,6 +46,25 @@ impl AzureDevOpsClient {
             .map(|commit| commit.commit_id))
     }
 
+    pub async fn commit_ids_with_prefix(
+        &self, project: &str, repository: &str, prefix: &str,
+    ) -> PluginResult<Vec<String>> {
+        let path = format!("_apis/git/repositories/{repository}/commits");
+        let query = [
+            ("searchCriteria.fromCommitId", format!("{prefix:0<40}")),
+            ("searchCriteria.toCommitId", format!("{prefix:f<40}")),
+            ("searchCriteria.$top", "2".to_string()),
+        ];
+        let (commits, _): (ListResponse<GitCommit>, _) =
+            self.get_json(Some(project), &path, &query).await?;
+        Ok(commits
+            .value
+            .into_iter()
+            .map(|commit| commit.commit_id)
+            .filter(|id| id.starts_with(prefix))
+            .collect())
+    }
+
     pub async fn diff_commits(
         &self, project: &str, repository: &str, base: &str, head: &str,
     ) -> PluginResult<GitCommitDiffs> {

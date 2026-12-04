@@ -1,3 +1,4 @@
+import type { DateRange } from '../utils/dateRange'
 import type { AggregationPeriod } from './metrics'
 import type { Pipeline, PipelineStatus } from './pipelines'
 import type { SortDirection } from './views'
@@ -317,6 +318,10 @@ export interface ApplicationMetricsQuery {
   from: string
   to: string
   period: AggregationPeriod
+}
+
+export interface ApplicationMetricsParams extends Omit<ApplicationMetricsQuery, 'from' | 'to'> {
+  dateRange: DateRange
 }
 
 export type MetricId =

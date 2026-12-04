@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, afterEach, beforeEach, mock, test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { createElement, type ReactNode } from 'react'
@@ -56,4 +57,23 @@ test('a null value renders the reason and no number, with coverage under every c
   assert.ok(view.getByText('excluded 4'))
   assert.ok(view.getByText('covers 1'))
   assert.ok(view.container.querySelector('[data-metric="build_time"]')?.textContent?.includes('1m'))
+})
+
+test('a refetch after time passes asks for a newer window end', async () => {
+  const seen: string[] = []
+
+  mock.method(apiService, 'getApplicationMetrics', async (query: { to: string }) => {
+    seen.push(query.to)
+
+    return metricsFixture([metricFixture({ id: 'build_time', label: 'Build time', value: 90 })])
+  })
+
+  const view = render(<ApplicationMetricsTab applicationId={1} copy={copyFixture()} />, { wrapper })
+
+  await waitFor(() => assert.ok(view.container.querySelector('[data-metric="build_time"]')))
+  await act(async () => sleep(20))
+  await act(async () => client.invalidateQueries({ queryKey: ['applications'] }))
+  await waitFor(() => assert.equal(seen.length, 2))
+
+  assert.ok(Date.parse(seen[1] ?? '') > Date.parse(seen[0] ?? ''))
 })

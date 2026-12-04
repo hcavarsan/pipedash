@@ -26,12 +26,13 @@ import type {
   ApplicationList,
   ApplicationListQuery,
   ApplicationMetrics,
-  ApplicationMetricsQuery,
+  ApplicationMetricsParams,
   ApplicationRef,
   ChangesPage,
   CreateApplicationInput,
   Suggestion,
 } from '../../../types/applications'
+import { getDateRangeStart } from '../../../utils/dateRange'
 import { displayErrorNotification } from '../../../utils/errorDisplay'
 
 const CHANGES_PAGE_SIZE = 50
@@ -72,10 +73,20 @@ export function useApplicationChanges(
   })
 }
 
-export function useApplicationMetrics(query: ApplicationMetricsQuery): UseQueryResult<ApplicationMetrics, Error> {
+export function useApplicationMetrics(params: ApplicationMetricsParams): UseQueryResult<ApplicationMetrics, Error> {
+  const { dateRange, ...rest } = params
+
   return useQuery({
-    queryKey: queryKeys.applicationMetrics(query),
-    queryFn: () => service.getApplicationMetrics(query),
+    queryKey: queryKeys.applicationMetrics(params),
+    queryFn: () => {
+      const now = new Date()
+
+      return service.getApplicationMetrics({
+        ...rest,
+        from: (getDateRangeStart(dateRange, now) ?? now).toISOString(),
+        to: now.toISOString(),
+      })
+    },
     placeholderData: (previous) => previous,
     staleTime: STALE_TIMES.MODERATE,
     gcTime: GC_TIMES.SHORT,

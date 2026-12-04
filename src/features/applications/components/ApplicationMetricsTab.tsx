@@ -1,11 +1,11 @@
 import { Group, Select, SimpleGrid, Stack, Text, Title } from '@mantine/core'
-import { type ReactNode, useMemo, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 
 import { ErrorState } from '../../../components/common/ErrorState'
 import { LoadingState } from '../../../components/common/LoadingState'
 import type { ApplicationCopy } from '../../../types/applications'
 import type { AggregationPeriod } from '../../../types/metrics'
-import { DATE_RANGE_OPTIONS, type DateRange, getDateRangeStart, isDateRange } from '../../../utils/dateRange'
+import { DATE_RANGE_OPTIONS, type DateRange, isDateRange } from '../../../utils/dateRange'
 import { AGGREGATION_PERIOD_OPTIONS, isAggregationPeriod } from '../../metrics/lib/metricsUtils'
 import { useApplicationMetrics } from '../queries/useApplicationQueries'
 import { LazyFunnelPlot } from './LazyFunnelPlot'
@@ -22,15 +22,10 @@ export function ApplicationMetricsTab({ applicationId, copy }: ApplicationMetric
   const [dateRange, setDateRange] = useState<DateRange>('7d')
   const [period, setPeriod] = useState<AggregationPeriod>('daily')
   const [group, setGroup] = useState(ALL_TARGETS)
-  const bounds = useMemo(() => {
-    const now = new Date()
-
-    return { from: (getDateRangeStart(dateRange, now) ?? now).toISOString(), to: now.toISOString() }
-  }, [dateRange])
   const query = useApplicationMetrics({
     application_id: applicationId,
     group_key: group === ALL_TARGETS ? null : group,
-    ...bounds,
+    dateRange,
     period,
   })
 

@@ -2094,12 +2094,18 @@ async fn workflows_without_a_readable_file_report_no_path_filter() {
 
 fn deployments_reply(created_at: &str) -> Reply {
     ok(serde_json::json!([
-        {"environment": "production", "created_at": created_at},
+        {"id": 1, "environment": "production", "created_at": created_at},
         {
-            "environment": "preview-7", "created_at": created_at,
+            "id": 2, "environment": "preview-7", "created_at": created_at,
             "transient_environment": true
         },
-        {"environment": "staging", "created_at": "2026-10-20T11:00:00Z"}
+        {"id": 3, "environment": "staging", "created_at": "2026-10-20T11:00:00Z"}
+    ]))
+}
+
+fn statuses_reply(run_id: u64) -> Reply {
+    ok(serde_json::json!([
+        {"log_url": format!("http://stub.invalid/acme/app/actions/runs/{run_id}/job/1")}
     ]))
 }
 
@@ -2111,6 +2117,8 @@ async fn run_history_reports_the_deployments_made_during_each_run() {
             "workflow_runs": [finished_run(9001, 7, "completed", Some("success"))]
         })),
         "/api/v3/repos/acme/app/deployments" => deployments_reply("2026-10-20T10:00:30Z"),
+        "/api/v3/repos/acme/app/deployments/1/statuses"
+        | "/api/v3/repos/acme/app/deployments/2/statuses" => statuses_reply(9001),
         path => panic!("Unexpected stub request: {path}"),
     })
     .await;
@@ -2151,6 +2159,46 @@ async fn run_history_reports_the_deployments_made_during_each_run() {
         .filter(|path| path.ends_with("/deployments"))
         .count();
     assert_eq!(deployment_reads, 1);
+}
+
+#[tokio::test]
+async fn concurrent_runs_on_one_commit_only_get_the_deployments_they_created() {
+    let (plugin, _, server) = serve(&[], |_, path| match path {
+        "/api/v3/repos/acme/app/actions/workflows/42/runs" => ok(serde_json::json!({
+            "total_count": 2,
+            "workflow_runs": [
+                finished_run(9002, 8, "completed", Some("success")),
+                finished_run(9001, 7, "completed", Some("success")),
+            ]
+        })),
+        "/api/v3/repos/acme/app/deployments" => ok(serde_json::json!([
+            {"id": 1, "environment": "production", "created_at": "2026-10-20T10:00:30Z"},
+            {"id": 2, "environment": "staging", "created_at": "2026-10-20T10:00:40Z"},
+            {"id": 3, "environment": "qa", "created_at": "2026-10-20T10:00:50Z"}
+        ])),
+        "/api/v3/repos/acme/app/deployments/1/statuses" => statuses_reply(9001),
+        "/api/v3/repos/acme/app/deployments/2/statuses" => statuses_reply(9002),
+        "/api/v3/repos/acme/app/deployments/3/statuses" => ok(serde_json::json!([])),
+        path => panic!("Unexpected stub request: {path}"),
+    })
+    .await;
+
+    let runs = plugin.fetch_run_history(PIPELINE_ID, 5).await.unwrap();
+    server.abort();
+
+    let targets_of = |run_number: i64| -> Vec<String> {
+        let run = runs.iter().find(|run| run.run_number == run_number);
+        run.map(|run| {
+            run.correlation
+                .targets
+                .iter()
+                .map(|t| t.name.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+    };
+    assert_eq!(targets_of(7), ["production"]);
+    assert_eq!(targets_of(8), ["staging"]);
 }
 
 #[tokio::test]

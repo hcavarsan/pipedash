@@ -1,9 +1,5 @@
 use std::collections::BTreeMap;
 
-use chrono::{
-    DateTime,
-    Utc,
-};
 use pipedash_plugin_api::{
     ChangedFile,
     ClusterId,
@@ -41,13 +37,30 @@ pub(crate) fn pipeline_correlation(
     }
 }
 
+fn run_of(url: &str) -> Option<u64> {
+    let (_, rest) = url.split_once("/actions/runs/")?;
+    rest.split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()
+}
+
+pub(crate) fn created_by_run(run_id: u64, deployment: &types::Deployment) -> bool {
+    deployment
+        .statuses
+        .iter()
+        .flat_map(|status| [&status.log_url, &status.target_url])
+        .flatten()
+        .any(|url| run_of(url) == Some(run_id))
+}
+
 pub(crate) fn deployment_targets(
-    cluster: &ClusterId, from: DateTime<Utc>, to: DateTime<Utc>, deployments: &[types::Deployment],
+    cluster: &ClusterId, run_id: u64, deployments: &[types::Deployment],
 ) -> Vec<TargetObservation> {
     let mut environments: BTreeMap<&str, bool> = BTreeMap::new();
     for deployment in deployments
         .iter()
-        .filter(|d| !d.environment.is_empty() && (from..=to).contains(&d.created_at))
+        .filter(|d| !d.environment.is_empty() && created_by_run(run_id, d))
     {
         *environments.entry(&deployment.environment).or_default() |=
             deployment.transient_environment.unwrap_or(false);

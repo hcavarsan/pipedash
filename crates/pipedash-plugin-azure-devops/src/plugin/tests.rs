@@ -1681,6 +1681,7 @@ async fn cursor_that_cannot_continue_the_log_restarts_with_the_whole_log() {
 
 const SHA_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const SHA_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const SHA_B_TWIN: &str = "bbbbbbbccccccccccccccccccccccccccccccccc";
 const GIT_BASE: &str = "/acme/Web%20App/_apis/git/repositories/shop";
 
 fn shop() -> RepoId {
@@ -1695,8 +1696,30 @@ fn git_reply(request: &Request) -> Reply {
         .query("searchCriteria.itemVersion.versionType")
         .as_deref()
         == Some("branch");
+    let range = request
+        .query("searchCriteria.fromCommitId")
+        .zip(request.query("searchCriteria.toCommitId"));
     match path {
-        "/commits" if by_branch => Reply::json(200, json!({"value": [{"commitId": SHA_B}]})),
+        "/commits" if by_branch => {
+            let version = request.query("searchCriteria.itemVersion.version");
+            let known = matches!(version.as_deref(), Some("main" | "cafe1234"));
+            let value = if known {
+                json!([{"commitId": SHA_B}])
+            } else {
+                json!([])
+            };
+            Reply::json(200, json!({"value": value}))
+        }
+        "/commits" if range.is_some() => {
+            let (from, to) = range.unwrap_or_default();
+            let hits: Vec<_> = [SHA_A, SHA_B, SHA_B_TWIN]
+                .into_iter()
+                .filter(|id| from.as_str() <= *id && *id <= to.as_str())
+                .take(2)
+                .map(|id| json!({"commitId": id}))
+                .collect();
+            Reply::json(200, json!({"value": hits}))
+        }
         "/commits" => Reply::json(
             200,
             json!({"value": [{"commitId": SHA_B}, {"commitId": SHA_A}]}),
@@ -1765,6 +1788,46 @@ async fn commit_hooks_read_the_git_endpoints_of_the_repository() {
             patch: None,
         }]
     );
+}
+
+#[tokio::test]
+async fn an_abbreviated_sha_resolves_only_when_it_prefixes_one_commit() {
+    let stub = serve(git_reply).await;
+    let plugin = plugin_for(&stub, "", "");
+    let head = CommitSha::parse(SHA_B).unwrap();
+
+    for rev in ["bbbbbbbb", "BBBBBBBB"] {
+        let info = plugin.resolve_commit(&shop(), rev).await.unwrap();
+        assert_eq!(info.sha, head, "{rev}");
+    }
+    let range = stub.requests().iter().find_map(|request| {
+        request
+            .query("searchCriteria.fromCommitId")
+            .zip(request.query("searchCriteria.toCommitId"))
+    });
+    assert_eq!(
+        range,
+        Some((
+            format!("bbbbbbbb{}", "0".repeat(32)),
+            format!("bbbbbbbb{}", "f".repeat(32))
+        ))
+    );
+
+    let ambiguous = plugin.resolve_commit(&shop(), "bbbbbbb").await.unwrap_err();
+    assert!(
+        matches!(ambiguous, PluginError::PipelineNotFound(_)),
+        "{ambiguous}"
+    );
+    assert!(ambiguous.to_string().contains("several"), "{ambiguous}");
+
+    let unknown = plugin.resolve_commit(&shop(), "1234567").await.unwrap_err();
+    assert!(
+        matches!(unknown, PluginError::PipelineNotFound(_)),
+        "{unknown}"
+    );
+
+    let hex_branch = plugin.resolve_commit(&shop(), "cafe1234").await.unwrap();
+    assert_eq!(hex_branch.sha, head);
 }
 
 #[tokio::test]

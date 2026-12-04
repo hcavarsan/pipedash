@@ -36,6 +36,7 @@ use crate::domain::pipeline::PipelineStatus;
 use crate::infrastructure::database::ObservedTransitionRow;
 
 type Row<'a> = (DateTime<Utc>, i64, &'a ChangeData, &'a StageRun);
+type Timelines = BTreeMap<(String, String), Vec<Segment>>;
 
 pub(super) struct Segment {
     change_id: i64,
@@ -57,22 +58,19 @@ fn unhealthy(status: &str) -> bool {
     status == PipelineStatus::Failed.as_str() || status == PipelineStatus::Degraded.as_str()
 }
 
-pub(super) fn timelines(ctx: &Ctx) -> BTreeMap<String, Vec<Segment>> {
-    let mut rows: BTreeMap<&str, Vec<Row<'_>>> = BTreeMap::new();
+pub(super) fn timelines(ctx: &Ctx) -> Timelines {
+    let mut rows: BTreeMap<(&str, &str), Vec<Row<'_>>> = BTreeMap::new();
     for change in &ctx.changes {
         for run in ctx.deploys(change) {
             if let Some(at) = run.succeeded_at() {
-                rows.entry(run.group_key.as_str()).or_default().push((
-                    at,
-                    run.run_number,
-                    change,
-                    run,
-                ));
+                rows.entry((run.group_key.as_str(), run.pipeline_id.as_str()))
+                    .or_default()
+                    .push((at, run.run_number, change, run));
             }
         }
     }
     rows.into_iter()
-        .map(|(group, mut rows)| {
+        .map(|((group, pipeline), mut rows)| {
             rows.sort_by_key(|(at, run_number, change, _)| (*at, *run_number, change.id));
             let mut segments: Vec<Segment> = Vec::new();
             for (at, _, change, run) in rows {
@@ -89,7 +87,7 @@ pub(super) fn timelines(ctx: &Ctx) -> BTreeMap<String, Vec<Segment>> {
                     }),
                 }
             }
-            (group.to_string(), segments)
+            ((group.to_string(), pipeline.to_string()), segments)
         })
         .collect()
 }
@@ -115,9 +113,7 @@ fn ancestry_key(segments: &[Segment], index: usize) -> Option<AncestryKey> {
     })
 }
 
-pub(super) fn ancestry_keys(
-    ctx: &Ctx, timelines: &BTreeMap<String, Vec<Segment>>,
-) -> BTreeSet<AncestryKey> {
+pub(super) fn ancestry_keys(ctx: &Ctx, timelines: &Timelines) -> BTreeSet<AncestryKey> {
     let mut keys = BTreeSet::new();
     for segments in timelines.values() {
         for index in 0..segments.len().saturating_sub(1) {
@@ -135,9 +131,9 @@ pub(super) fn ancestry_keys(
     keys
 }
 
-fn rolled_back(ctx: &Ctx, timelines: &BTreeMap<String, Vec<Segment>>) -> HashSet<(i64, String)> {
+fn rolled_back(ctx: &Ctx, timelines: &Timelines) -> HashSet<(i64, String)> {
     let mut rolled = HashSet::new();
-    for (group, segments) in timelines {
+    for ((group, _), segments) in timelines {
         for index in 0..segments.len().saturating_sub(1) {
             let by_ancestry = ancestry_key(segments, index)
                 .is_some_and(|key| ctx.ancestors.get(&key).copied().unwrap_or(false));

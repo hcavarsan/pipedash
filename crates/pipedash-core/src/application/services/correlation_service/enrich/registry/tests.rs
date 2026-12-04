@@ -10,6 +10,11 @@ use pipedash_plugin_api::{
     RepoId,
     SourceObservation,
 };
+use tokio::io::{
+    AsyncReadExt,
+    AsyncWriteExt,
+};
+use tokio::net::TcpListener;
 
 use super::super::super::vocab::{
     commit_node_id,
@@ -302,4 +307,53 @@ async fn registry_checked_with_credentials(supersede: bool) -> bool {
 async fn a_registry_read_with_superseded_credentials_stores_nothing() {
     assert!(registry_checked_with_credentials(false).await);
     assert!(!registry_checked_with_credentials(true).await);
+}
+
+async fn denying_registry(status: &'static str) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut buffer = vec![0u8; 8192];
+                let _ = socket.read(&mut buffer).await;
+                let reply =
+                    format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+                let _ = socket.write_all(reply.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            });
+        }
+    });
+    address.to_string()
+}
+
+#[tokio::test]
+async fn a_denied_registry_read_stays_unchecked() {
+    for status in ["401 Unauthorized", "403 Forbidden"] {
+        let f = Fixture::new().await;
+        let (provider, _) = f.stub(|stub| stub).await;
+        let host = denying_registry(status).await;
+        let image = digest('d');
+        f.consume(
+            provider,
+            "stub__1__api",
+            &image,
+            &format!("{host}/shop/api"),
+            Utc::now(),
+        )
+        .await;
+
+        f.service.read_registries().await.unwrap();
+
+        let stored = f
+            .service
+            .store
+            .conn()
+            .get_artifact(&image)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(stored.registry_checked_at.is_none(), "{status}");
+        assert!(!f.service.enrich.due(&image), "{status}");
+    }
 }

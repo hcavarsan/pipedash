@@ -229,6 +229,10 @@ impl ProviderService {
         let lock = self.commit_lock(id);
         let _guard = lock.lock().await;
 
+        self.remove_provider_reserved(id).await
+    }
+
+    pub(super) async fn remove_provider_reserved(&self, id: i64) -> DomainResult<()> {
         let config = self.repository.get_provider(id).await?;
         let provider = self.build_summary(id, &config).await?;
 

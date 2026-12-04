@@ -165,19 +165,33 @@ impl GitHubClient {
             .collect()
     }
 
-    async fn run_targets_of(
-        &self, owner: &str, repo: &str, cluster: &ClusterId, run: &types::Run,
-    ) -> PluginResult<Vec<TargetObservation>> {
-        let finished = run.status == "completed";
-        if finished {
-            if let Some(cached) = locked(&self.target_cache).get(&run.id.0).cloned() {
-                return Ok(cached);
+    async fn deployment_statuses(
+        &self, owner: &str, repo: &str, deployment_id: u64,
+    ) -> PluginResult<Vec<types::DeploymentStatus>> {
+        let route = format!("/repos/{owner}/{repo}/deployments/{deployment_id}/statuses");
+        let query = serde_json::json!({"per_page": PER_PAGE});
+        match self
+            .fetch("Failed to fetch deployment statuses", &route, Some(query))
+            .await
+        {
+            Err(error) if !error.is_transient() => {
+                tracing::debug!(
+                    deployment_id,
+                    error = %error,
+                    "Deployment statuses unavailable, reporting no evidence"
+                );
+                Ok(Vec::new())
             }
+            statuses => statuses,
         }
+    }
 
+    async fn run_deployments(
+        &self, owner: &str, repo: &str, run: &types::Run,
+    ) -> PluginResult<Vec<types::Deployment>> {
         let route = format!("/repos/{owner}/{repo}/deployments");
         let query = serde_json::json!({"sha": run.head_sha, "per_page": PER_PAGE});
-        let deployments: Vec<types::Deployment> = match self
+        let mut deployments: Vec<types::Deployment> = match self
             .fetch("Failed to fetch deployments", &route, Some(query))
             .await
         {
@@ -192,9 +206,31 @@ impl GitHubClient {
                 Vec::new()
             }
         };
+        deployments.retain(|d| (run.created_at..=run.updated_at).contains(&d.created_at));
 
-        let targets =
-            correlation::deployment_targets(cluster, run.created_at, run.updated_at, &deployments);
+        let requests: Vec<_> = deployments
+            .iter()
+            .map(|d| self.deployment_statuses(owner, repo, d.id))
+            .collect();
+        let statuses = join_buffered(requests, FETCH_CONCURRENCY).await;
+        for (deployment, statuses) in deployments.iter_mut().zip(statuses) {
+            deployment.statuses = statuses?;
+        }
+        Ok(deployments)
+    }
+
+    async fn run_targets_of(
+        &self, owner: &str, repo: &str, cluster: &ClusterId, run: &types::Run,
+    ) -> PluginResult<Vec<TargetObservation>> {
+        let finished = run.status == "completed";
+        if finished {
+            if let Some(cached) = locked(&self.target_cache).get(&run.id.0).cloned() {
+                return Ok(cached);
+            }
+        }
+
+        let deployments = self.run_deployments(owner, repo, run).await?;
+        let targets = correlation::deployment_targets(cluster, run.id.0, &deployments);
         if finished {
             locked(&self.target_cache).insert(run.id.0, targets.clone());
         }

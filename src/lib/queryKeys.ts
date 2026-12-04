@@ -1,5 +1,5 @@
 import type { ApplicationBoardQuery } from '../types/applicationBoard'
-import type { ApplicationListQuery, ApplicationMetricsQuery } from '../types/applications'
+import type { ApplicationListQuery, ApplicationMetricsParams } from '../types/applications'
 import type { LogSearchQuery } from '../types/logs'
 import type { MetricsDashboardQuery } from '../types/metrics'
 import type { RunHistoryQuery } from '../types/run_history'
@@ -159,7 +159,7 @@ export const queryKeys = {
   applications: (query: ApplicationListQuery) => [...queryKeys.applicationsAll, 'list', query] as const,
   application: (id: number) => [...queryKeys.applicationsAll, 'detail', id] as const,
   applicationChanges: (id: number) => [...queryKeys.applicationsAll, 'changes', id] as const,
-  applicationMetrics: (query: ApplicationMetricsQuery) => [...queryKeys.applicationsAll, 'metrics', query] as const,
+  applicationMetrics: (params: ApplicationMetricsParams) => [...queryKeys.applicationsAll, 'metrics', params] as const,
   applicationSuggestions: () => [...queryKeys.applicationsAll, 'suggestions'] as const,
   applicationBoard: (query: ApplicationBoardQuery) => [...queryKeys.applicationsAll, 'board', query] as const,
   pipelineApplications: (pipelineId: string) => [...queryKeys.applicationsAll, 'forPipeline', pipelineId] as const,

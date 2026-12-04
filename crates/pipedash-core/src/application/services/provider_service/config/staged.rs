@@ -41,16 +41,17 @@ pub(super) struct Reload {
 
 impl ProviderService {
     pub(super) async fn stage_providers(
-        &self, changed: &[(String, ProviderFileConfig)], token_store: &dyn TokenStore,
+        &self, changed: &[(String, ProviderFileConfig)], dropped: &[(i64, String)],
+        token_store: &dyn TokenStore,
     ) -> DomainResult<Reload> {
-        if changed.is_empty() {
+        if changed.is_empty() && dropped.is_empty() {
             return Ok(Reload {
                 shadow: ShadowGuard::none(),
                 locks: Vec::new(),
                 staged: Vec::new(),
             });
         }
-        let (mut priors, locks) = self.reserve_existing(changed).await?;
+        let (mut priors, locks) = self.reserve_existing(changed, dropped).await?;
         let rows = priors
             .values()
             .filter_map(|prior| Some((prior.row.clone()?, prior.token.clone())))
@@ -113,15 +114,16 @@ impl ProviderService {
     }
 
     async fn reserve_existing(
-        &self, changed: &[(String, ProviderFileConfig)],
+        &self, changed: &[(String, ProviderFileConfig)], dropped: &[(i64, String)],
     ) -> DomainResult<(HashMap<String, Prior>, Vec<OwnedMutexGuard<()>>)> {
         let rows = self.repository.config_backend().list_providers().await?;
-        let mut wanted: Vec<(i64, &str)> = changed
+        let mut wanted: Vec<(i64, Option<&str>)> = changed
             .iter()
             .filter_map(|(key, _)| {
                 let id = rows.iter().find(|p| p.name == *key)?.id?;
-                Some((id, key.as_str()))
+                Some((id, Some(key.as_str())))
             })
+            .chain(dropped.iter().map(|(id, _)| (*id, None)))
             .collect();
         wanted.sort_unstable();
 
@@ -129,6 +131,9 @@ impl ProviderService {
         let mut locks = Vec::with_capacity(wanted.len());
         for (id, key) in wanted {
             locks.push(self.commit_lock(id).lock_owned().await);
+            let Some(key) = key else {
+                continue;
+            };
             let row = self
                 .repository
                 .config_backend()

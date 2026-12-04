@@ -144,12 +144,12 @@ impl CorrelationService {
                 label_source = source;
                 label_revision = revision;
             }
-            Err(error) if error.is_transient() => return Err(PluginAdapter::map_error(error)),
+            Err(error) if retryable(&error) => return Err(PluginAdapter::map_error(error)),
             Err(error) => tracing::debug!(%error, "Registry labels unreadable"),
         }
         match read_attestations(&client, &repository, &digest, auth).await {
             Ok(found) => attested.extend(found),
-            Err(error) if error.is_transient() => return Err(PluginAdapter::map_error(error)),
+            Err(error) if retryable(&error) => return Err(PluginAdapter::map_error(error)),
             Err(error) => tracing::debug!(%error, "Registry referrers unreadable"),
         }
         match access {
@@ -303,6 +303,14 @@ impl CorrelationService {
         conn.replace_artifact_observations(subject, run_number, ORIGIN_ATTESTATION, &rows)
             .await
     }
+}
+
+fn retryable(error: &PluginError) -> bool {
+    error.is_transient()
+        || matches!(
+            error,
+            PluginError::AuthenticationFailed(_) | PluginError::PermissionDenied(_)
+        )
 }
 
 async fn read_labels(
