@@ -1,0 +1,5 @@
+- Add Argo Workflows clusters as a provider.
+- See the inputs a run started with in its details, GitHub runs included.
+- Skipped jobs fold into one row in a run's job list.
+- Each alert has its own label, like Waiting in the queue or Stopped running.
+- Tekton cancels runs instead of deleting them, and GitLab, Tekton and Jenkins refresh faster.
