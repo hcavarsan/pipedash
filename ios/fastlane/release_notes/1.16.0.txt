@@ -1,0 +1,8 @@
+- Add Argo Workflows clusters as a provider to see workflow templates, cron workflows and their recent runs.
+- See the inputs a run started with in its details, including GitHub runs started from Pipedash.
+- Skipped jobs fold into one row in a run's job list, tap it to see them.
+- Each alert in notifications has its own label, like Waiting in the queue or Stopped running.
+- Refresh is in the repository and view row menus, and a filled trigger form stays when its parameters fail to reload.
+- Tekton cancels a run instead of deleting it, picked Buildkite pipelines load, and untrusted Kubernetes certificates show as a TLS error.
+- A database the app cannot open is kept instead of reset, a provider cannot be renamed to a name already in use, and moving to another database keeps provider settings.
+- GitLab, Tekton, Jenkins and CircleCI refresh faster, and logs stop waiting on a server that never answers.

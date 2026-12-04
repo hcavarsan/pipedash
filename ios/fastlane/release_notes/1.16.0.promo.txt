@@ -1,0 +1,1 @@
+Add Argo Workflows clusters and see their workflow templates, cron workflows and recent runs next to the rest of your pipelines.
