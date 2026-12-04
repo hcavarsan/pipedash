@@ -137,7 +137,7 @@ export function TriggerWorkflowForm({ onClose, pipeline, onSuccess, rerunOf }: T
     change(param.name, { ...paramValues, [param.name]: input })
   }
 
-  const triggerDisabled = !draft || !!fetchError || !!blockedReason
+  const triggerDisabled = !draft || !!blockedReason
   const submitLabel = copy?.label
 
   const footer = (close: () => void) => (
@@ -207,7 +207,7 @@ export function TriggerWorkflowForm({ onClose, pipeline, onSuccess, rerunOf }: T
           isMobile={isMobile}
           fields={fields}
         />
-        {draft && !fetchError && !watched && (
+        {draft && !watched && (
           <Checkbox
             mt="md"
             label="Notify me when it finishes"
