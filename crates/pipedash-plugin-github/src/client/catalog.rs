@@ -252,7 +252,7 @@ impl GitHubClient {
             .unwrap_or(all_repos.len());
         let mut response =
             PaginatedResponse::new(all_repos, params.page, params.page_size, total_count);
-        response.has_more = repos.next.is_some();
+        response.has_more = repos.next.is_some() && github_page < u8::MAX;
         Ok(response)
     }
 }
