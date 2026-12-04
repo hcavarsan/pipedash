@@ -681,6 +681,57 @@ async fn fetch_pipelines_lists_run_metadata_and_gets_only_the_newest_run() {
     );
 }
 
+#[tokio::test]
+async fn run_details_and_cancel_list_run_metadata_and_touch_only_the_requested_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let (log, requests) = mpsc::channel();
+    let server = serve_with_accept(move |method, target, accept, _| {
+        let _ = log.send(format!("{method} {target}"));
+        if target.ends_with("/pipelineruns/lint-run-2") {
+            return (
+                200,
+                run_json("lint-run-2", "lint", "0000000b-0000-4000-8000-000000000000"),
+            );
+        }
+        if !accept.contains("as=PartialObjectMetadataList") {
+            return status_json(406, "NotAcceptable", 0);
+        }
+        let items = [
+            run_json("lint-run-1", "lint", "0000000a-0000-4000-8000-000000000000"),
+            run_json("lint-run-2", "lint", "0000000b-0000-4000-8000-000000000000"),
+        ];
+        (
+            200,
+            format!(
+                r#"{{"kind":"PartialObjectMetadataList","items":[{}]}}"#,
+                items.join(",")
+            ),
+        )
+    });
+    let plugin = plugin(&server, &dir);
+    let created = chrono::DateTime::parse_from_rfc3339(CREATED).unwrap();
+    let run_number = created.timestamp() * 1_000_000 + 0xb;
+
+    let run = plugin
+        .fetch_run_details("ci__lint", run_number)
+        .await
+        .unwrap();
+    plugin.cancel_run("ci__lint", run_number).await.unwrap();
+
+    assert_eq!(run.id, "ci__lint-run-2");
+    let list =
+        "GET /apis/tekton.dev/v1/namespaces/ci/pipelineruns?labelSelector=tekton.dev/pipeline=lint";
+    assert_eq!(
+        requests.try_iter().collect::<Vec<_>>(),
+        [
+            list,
+            "GET /apis/tekton.dev/v1/namespaces/ci/pipelineruns/lint-run-2",
+            list,
+            "PATCH /apis/tekton.dev/v1/namespaces/ci/pipelineruns/lint-run-2",
+        ]
+    );
+}
+
 const LOGGED_RUN: &str = r#"{"apiVersion":"tekton.dev/v1","kind":"PipelineRun","metadata":{"name":"build-1","namespace":"ci"},"spec":{},"status":{"childReferences":[
     {"apiVersion":"tekton.dev/v1","kind":"TaskRun","name":"build-1-clone","pipelineTaskName":"clone"},
     {"apiVersion":"tekton.dev/v1","kind":"TaskRun","name":"build-1-test","pipelineTaskName":"test"},
