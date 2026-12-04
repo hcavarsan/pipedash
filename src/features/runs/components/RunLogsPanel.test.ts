@@ -102,10 +102,11 @@ after(async () => {
   await GlobalRegistrator.unregister()
 })
 
-function stubService(context: TestContext) {
+function stubService(context: TestContext, options: { focusLine?: number; runJobs?: RunLogSearch['jobs'] } = {}) {
   const open = async (_p: string, _r: number, nodeId: string): Promise<RunLogDocument> => ({
     state: 'ready',
     ...meta(nodeId),
+    focus_line: nodeId === '2' ? (options.focusLine ?? null) : null,
   })
   const read = async (
     _p: string,
@@ -134,7 +135,11 @@ function stubService(context: TestContext) {
   const findInRun = async (_p: string, _r: number, _s: string, query: LogSearchQuery): Promise<RunLogSearch> => {
     runSearches.push(query)
 
-    return { jobs: [{ node_id: '2', name: 'deploy', total: 3, capped: false }], loading: 0, unavailable: 1 }
+    return {
+      jobs: options.runJobs ?? [{ node_id: '2', name: 'deploy', total: 3, capped: false }],
+      loading: 0,
+      unavailable: 1,
+    }
   }
 
   for (const target of [apiService, tauriService]) {
@@ -217,4 +222,35 @@ test('searching all jobs lists the jobs with matches and opens the picked one wi
   const jobs = await view().findByRole('navigation', { name: 'Jobs' })
 
   assert.ok(within(jobs).getByText('build'))
+})
+
+test('reopening a job with a cached search keeps its first match instead of the focus line', async (context) => {
+  stubService(context, {
+    focusLine: 190,
+    runJobs: [
+      { node_id: '1', name: 'build', total: 1, capped: false },
+      { node_id: '2', name: 'deploy', total: 3, capped: false },
+    ],
+  })
+  const user = userEvent.setup({ document, delay: null })
+
+  mount()
+  await waitFor(() => assert.ok(view().getByText('1 line 0')))
+
+  await user.type(view().getByRole('textbox', { name: 'Search logs' }), 'boom')
+  await user.click(view().getByRole('button', { name: 'Search all jobs' }))
+
+  const results = await view().findByRole('navigation', { name: 'Jobs with matches' }, { timeout: 3000 })
+
+  await waitFor(() => assert.ok(within(results).getByText('3 matches')), { timeout: 3000 })
+  await user.click(within(results).getByRole('button', { name: /deploy/ }))
+  await waitFor(() => assert.ok(view().getByText('2 line 40')), { timeout: 3000 })
+
+  await user.click(within(results).getByRole('button', { name: /build/ }))
+  await waitFor(() => assert.ok(view().getByText('1 line 0')))
+
+  await user.click(within(results).getByRole('button', { name: /deploy/ }))
+  await waitFor(() => assert.ok(view().getAllByText('1 of 3').length > 0), { timeout: 3000 })
+  assert.ok(view().getByText('2 line 40'))
+  assert.equal(view().queryByText('2 line 190'), null)
 })
