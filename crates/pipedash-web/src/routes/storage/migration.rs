@@ -56,6 +56,7 @@ pub(super) async fn execute_migration(
 ) -> ApiResult<Json<MigrationResult>> {
     let _gate = state.setup_lock.lock().await;
     let token_password = req.options.token_password.clone();
+    let dry_run = req.options.dry_run;
 
     let (manager, event_bus) = session_handles(&state).await?;
     let result = storage_migration::execute_migration(
@@ -68,7 +69,7 @@ pub(super) async fn execute_migration(
     )
     .await;
 
-    if result.success {
+    if result.success && !dry_run {
         if let Some(password) = &token_password {
             std::env::set_var(VAULT_PASSWORD_ENV_VAR, password);
             state.set_api_token(password);
