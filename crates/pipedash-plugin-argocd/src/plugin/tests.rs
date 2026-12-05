@@ -806,6 +806,9 @@ fn cluster_reply(method: &str, target: &str) -> (&'static str, String) {
         "/apis/argoproj.io/v1alpha1/namespaces/team/applications" => {
             ok(serde_json::json!({"items": []}))
         }
+        "/apis/argoproj.io/v1alpha1/namespaces/shared/applications" => ok(serde_json::json!({
+            "items": [progressing_app("cart-a", "shop"), progressing_app("cart-b", "shop")]
+        })),
         "/api/v1/namespaces/web/pods" => ok(serde_json::json!({"items": [
             {"metadata": {"name": "api-7f-a", "namespace": "web", "uid": "u1",
                 "ownerReferences": [{"kind": "ReplicaSet", "name": "api-7f"}]},
@@ -939,6 +942,27 @@ async fn kubernetes_mode_without_namespaces_lists_cluster_wide() {
     let requests = requests.lock().await;
     assert_eq!(requests.len(), 1);
     assert!(requests[0].starts_with(&format!("{APPS_API}/applications")));
+}
+
+#[tokio::test]
+async fn kubernetes_refresh_lists_a_shared_namespace_once_for_every_app() {
+    let (plugin, requests) = cluster_plugin(&[("namespaces", "shared")]).await;
+
+    let pipelines = plugin.fetch_pipelines().await.unwrap();
+
+    assert_eq!(pipelines.len(), 2);
+    assert!(pipelines
+        .iter()
+        .all(|pipeline| pipeline.status == PipelineStatus::Degraded));
+    let requests = requests.lock().await;
+    for kind in ["pods", "replicasets", "jobs"] {
+        let suffix = format!("/namespaces/shop/{kind}");
+        let lists = requests
+            .iter()
+            .filter(|request| request.split('?').next().unwrap().ends_with(&suffix))
+            .count();
+        assert_eq!(lists, 1, "{kind}");
+    }
 }
 
 #[tokio::test]

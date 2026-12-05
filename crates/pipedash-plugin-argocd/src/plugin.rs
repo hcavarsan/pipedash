@@ -26,7 +26,10 @@ use tracing::{
 };
 
 use crate::backend::Backend;
-use crate::cluster::ClusterClient;
+use crate::cluster::{
+    ClusterClient,
+    NamespaceListings,
+};
 use crate::{
     client,
     config,
@@ -58,14 +61,14 @@ impl ArgocdPlugin {
     }
 
     async fn live_state(
-        backend: &Backend, app: &types::Application, server_url: &str,
+        backend: &Backend, app: &types::Application, server_url: &str, listings: &NamespaceListings,
     ) -> (Pipeline, PluginResult<()>) {
         let mut pipeline = mapper::map_application_to_pipeline(app, server_url);
         if !mapper::needs_resource_tree(app) {
             return (pipeline, Ok(()));
         }
         let checked = backend
-            .health_tree(app)
+            .health_tree(app, listings)
             .await
             .map(|tree| mapper::degrade_from_tree(&mut pipeline, &tree));
 
@@ -73,9 +76,9 @@ impl ArgocdPlugin {
     }
 
     async fn listed_pipeline(
-        backend: &Backend, app: &types::Application, server_url: &str,
+        backend: &Backend, app: &types::Application, server_url: &str, listings: &NamespaceListings,
     ) -> PluginResult<Pipeline> {
-        let (pipeline, checked) = Self::live_state(backend, app, server_url).await;
+        let (pipeline, checked) = Self::live_state(backend, app, server_url, listings).await;
         match checked {
             Err(error @ PluginError::RateLimited { .. }) => return Err(error),
             Err(error) => warn!(
@@ -95,7 +98,8 @@ impl ArgocdPlugin {
         if !mapper::runs::follows_live_state(app, run) {
             return Ok(());
         }
-        let (pipeline, checked) = Self::live_state(backend, app, server_url).await;
+        let (pipeline, checked) =
+            Self::live_state(backend, app, server_url, &NamespaceListings::default()).await;
         let unhealthy = matches!(
             pipeline.status,
             PipelineStatus::Degraded | PipelineStatus::Failed
@@ -260,9 +264,10 @@ plugin_impl!(ArgocdPlugin [
             "Applications after all filters"
         );
 
+        let listings = NamespaceListings::default();
         let live_states: Vec<_> = filtered_apps
             .iter()
-            .map(|app| Self::listed_pipeline(client, app, server_url))
+            .map(|app| Self::listed_pipeline(client, app, server_url, &listings))
             .collect();
         let pipelines = join_buffered(live_states, RESOURCE_TREE_CONCURRENCY)
             .await

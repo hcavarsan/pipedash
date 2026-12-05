@@ -1,4 +1,8 @@
-use std::collections::BTreeSet;
+use std::collections::{
+    BTreeSet,
+    HashMap,
+};
+use std::sync::Arc;
 
 use kube::core::{
     params::{
@@ -21,7 +25,10 @@ use serde::de::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-use tokio::sync::OnceCell;
+use tokio::sync::{
+    Mutex,
+    OnceCell,
+};
 
 use crate::client::PodLogRequest;
 use crate::config::ClusterSettings;
@@ -54,6 +61,27 @@ fn applications_path(namespace: Option<&str>) -> String {
     match namespace {
         Some(namespace) => format!("{APPLICATIONS_API}/namespaces/{namespace}/applications"),
         None => format!("{APPLICATIONS_API}/applications"),
+    }
+}
+
+struct NamespaceListing {
+    pods: Vec<Pod>,
+    replica_sets: Vec<pods::Owned>,
+    jobs: Vec<pods::Owned>,
+}
+
+#[derive(Default)]
+pub(crate) struct NamespaceListings(Mutex<HashMap<String, Arc<OnceCell<NamespaceListing>>>>);
+
+impl NamespaceListings {
+    async fn slot(&self, namespace: &str) -> Arc<OnceCell<NamespaceListing>> {
+        Arc::clone(
+            self.0
+                .lock()
+                .await
+                .entry(namespace.to_string())
+                .or_default(),
+        )
     }
 }
 
@@ -251,7 +279,25 @@ impl ClusterClient {
         Ok(list.items)
     }
 
+    async fn listing(&self, namespace: &str) -> PluginResult<NamespaceListing> {
+        Ok(NamespaceListing {
+            pods: self.in_namespace("/api/v1", "pods", namespace).await?,
+            replica_sets: self
+                .in_namespace("/apis/apps/v1", "replicasets", namespace)
+                .await?,
+            jobs: self
+                .in_namespace("/apis/batch/v1", "jobs", namespace)
+                .await?,
+        })
+    }
+
     pub async fn pods(&self, app: &Application) -> PluginResult<Vec<Pod>> {
+        self.pods_from(app, &NamespaceListings::default()).await
+    }
+
+    pub async fn pods_from(
+        &self, app: &Application, listings: &NamespaceListings,
+    ) -> PluginResult<Vec<Pod>> {
         if !pods::in_cluster(&app.spec.destination) {
             return Ok(Vec::new());
         }
@@ -265,19 +311,13 @@ impl ClusterClient {
             .collect();
         let mut found = Vec::new();
         for namespace in namespaces {
-            let (pods, replica_sets, jobs) = (
-                self.in_namespace::<Pod>("/api/v1", "pods", namespace)
-                    .await?,
-                self.in_namespace::<pods::Owned>("/apis/apps/v1", "replicasets", namespace)
-                    .await?,
-                self.in_namespace::<pods::Owned>("/apis/batch/v1", "jobs", namespace)
-                    .await?,
-            );
+            let slot = listings.slot(namespace).await;
+            let listing = slot.get_or_try_init(|| self.listing(namespace)).await?;
             found.extend(pods::owned_pods(
                 &app.status.resources,
-                pods,
-                &replica_sets,
-                &jobs,
+                &listing.pods,
+                &listing.replica_sets,
+                &listing.jobs,
             ));
         }
 
