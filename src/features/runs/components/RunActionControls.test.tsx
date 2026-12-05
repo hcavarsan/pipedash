@@ -33,12 +33,13 @@ Object.assign(window, {
   },
 })
 
-const { cleanup, fireEvent, render, within } = await import('@testing-library/react')
+const { act, cleanup, fireEvent, render, within } = await import('@testing-library/react')
 const { MantineProvider } = await import('@mantine/core')
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
 const { queryKeys } = await import('../../../lib/queryKeys')
 const { RunActionsProvider } = await import('./RunActionsContext')
 const { RunActionButtons } = await import('./RunActionControls')
+const { theme } = await import('../../../theme/theme')
 
 const run: PipelineRun = {
   id: 'r1',
@@ -65,7 +66,7 @@ test('an unavailable watch stays focusable with its reason and does not start', 
   client.setQueryData(queryKeys.plugins.list(), [pluginFixture({ provider_type: 'stub' })])
   client.setQueryData(queryKeys.buildWatch.status(), blockedWatch)
   render(
-    <MantineProvider env="test">
+    <MantineProvider theme={theme} env="test">
       <QueryClientProvider client={client}>
         <RunActionsProvider pipeline={pipeline}>
           <RunActionButtons run={run} withDetails={false} />
@@ -80,6 +81,10 @@ test('an unavailable watch stays focusable with its reason and does not start', 
   assert.equal(watch.hasAttribute('disabled'), false)
   assert.equal(watch.getAttribute('aria-disabled'), 'true')
   assert.equal(watch.hasAttribute('data-disabled'), true)
+
+  act(() => watch.focus())
+  const tooltip = await within(document.body).findByRole('tooltip')
+  assert.equal(tooltip.textContent, 'Watch unavailable: Unlock Pipedash before watching a build')
 
   calls.length = 0
   fireEvent.click(watch)
