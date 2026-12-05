@@ -808,3 +808,47 @@ async fn a_rejected_config_save_announces_nothing() {
 
     assert!(bus.events().is_empty());
 }
+
+#[tokio::test]
+async fn metrics_turned_off_for_a_pipeline_or_globally_record_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = crate::infrastructure::database::init_database(dir.path().join("metrics.db"))
+        .await
+        .unwrap();
+    let service = MetricsService::new(
+        Arc::new(MetricsRepository::new_from_pool(DatabasePool::Sqlite(
+            pool.clone(),
+        ))),
+        Arc::new(NoOpEventBus),
+    );
+    let run = |pipeline_id: &str| -> PipelineRun {
+        serde_json::from_value(json!({
+            "id": format!("{pipeline_id}__1"), "pipeline_id": pipeline_id, "run_number": 1,
+            "status": "success", "started_at": Utc::now().to_rfc3339(), "logs_url": "",
+            "duration_seconds": 42
+        }))
+        .unwrap()
+    };
+    service.update_global_config(true, 30).await.unwrap();
+    service
+        .update_pipeline_config("stub__1__off", false, 30)
+        .await
+        .unwrap();
+
+    let off = service
+        .extract_and_store_metrics("stub__1__off", &[run("stub__1__off")])
+        .await
+        .unwrap();
+    service.update_global_config(false, 30).await.unwrap();
+    let global_off = service
+        .extract_and_store_metrics("stub__1__default", &[run("stub__1__default")])
+        .await
+        .unwrap();
+
+    assert_eq!((off, global_off), (0, 0));
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pipeline_metrics")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
