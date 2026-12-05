@@ -33,7 +33,7 @@ test('a paired client never counts rejected calls toward the logout', async () =
   const client = new HttpClient()
 
   for (let call = 0; call < 3; call += 1) {
-    await client.request('GET', '/api/v1/pipelines').catch(() => undefined)
+    await assert.rejects(client.request('GET', '/api/v1/pipelines'), { status: 401 })
   }
 
   assert.equal(useAuthStore.getState().token, 'vault-password')

@@ -152,14 +152,20 @@ test('reconnecting sends only the completed flow and never automatically retries
 })
 
 test('rejected calls only end the session when three come in a row', async (context) => {
-  const statuses = [401, 401, 200, 401, 401]
+  const statuses = [401, 401, 200, 401, 401, 401]
   context.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: statuses.shift() ?? 500 }))
   useAuthStore.getState().setToken('vault-password')
   const client = new HttpClient()
+  const rejected = () => assert.rejects(client.request('GET', '/api/v1/pipelines'), { status: 401 })
 
-  for (let call = 0; call < 5; call += 1) {
-    await client.request('GET', '/api/v1/pipelines').catch(() => undefined)
-  }
-
+  await rejected()
+  await rejected()
+  await client.request('GET', '/api/v1/pipelines')
+  await rejected()
+  await rejected()
   assert.equal(useAuthStore.getState().token, 'vault-password')
+
+  await rejected()
+  assert.equal(useAuthStore.getState().token, null)
+  assert.equal(localStorage.getItem('pipedash_vault_password'), null)
 })
