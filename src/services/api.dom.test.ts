@@ -14,6 +14,7 @@ const { useTriggerWorkflow } = await import('../features/runs/queries/useWorkflo
 const { apiService } = await import('./api')
 const { getErrorCode, isTransientError } = await import('../types/errors')
 const { HttpClient } = await import('./http')
+const { useAuthStore } = await import('../stores/authStore')
 
 notifyManager.setNotifyFunction((callback) => act(callback))
 
@@ -148,4 +149,23 @@ test('reconnecting sends only the completed flow and never automatically retries
       body: JSON.stringify({ flow_id: 'completed-flow' }),
     },
   ])
+})
+
+test('rejected calls only end the session when three come in a row', async (context) => {
+  const statuses = [401, 401, 200, 401, 401, 401]
+  context.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: statuses.shift() ?? 500 }))
+  useAuthStore.getState().setToken('vault-password')
+  const client = new HttpClient()
+  const rejected = () => assert.rejects(client.request('GET', '/api/v1/pipelines'), { status: 401 })
+
+  await rejected()
+  await rejected()
+  await client.request('GET', '/api/v1/pipelines')
+  await rejected()
+  await rejected()
+  assert.equal(useAuthStore.getState().token, 'vault-password')
+
+  await rejected()
+  assert.equal(useAuthStore.getState().token, null)
+  assert.equal(localStorage.getItem('pipedash_vault_password'), null)
 })
