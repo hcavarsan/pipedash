@@ -806,6 +806,11 @@ fn cluster_reply(method: &str, target: &str) -> (&'static str, String) {
         "/apis/argoproj.io/v1alpha1/namespaces/team/applications" => {
             ok(serde_json::json!({"items": []}))
         }
+        "/apis/argoproj.io/v1alpha1/namespaces/shared/applications" => {
+            let mut checkout = progressing_app("checkout", "shop");
+            checkout["status"]["resources"][0]["name"] = serde_json::json!("checkout");
+            ok(serde_json::json!({"items": [progressing_app("cart", "shop"), checkout]}))
+        }
         "/api/v1/namespaces/web/pods" => ok(serde_json::json!({"items": [
             {"metadata": {"name": "api-7f-a", "namespace": "web", "uid": "u1",
                 "ownerReferences": [{"kind": "ReplicaSet", "name": "api-7f"}]},
@@ -827,10 +832,17 @@ fn cluster_reply(method: &str, target: &str) -> (&'static str, String) {
                 "status": {"phase": "Pending", "containerStatuses": [
                     {"name": "app", "ready": false, "restartCount": 0,
                         "state": {"waiting": {"reason": "ImagePullBackOff"}}}]}},
+            {"metadata": {"name": "checkout-9d-y", "namespace": "shop", "uid": "u4",
+                "ownerReferences": [{"kind": "ReplicaSet", "name": "checkout-9d"}]},
+                "spec": {"containers": [{"name": "app"}]},
+                "status": {"phase": "Running", "containerStatuses": [
+                    {"name": "app", "ready": true, "restartCount": 0, "state": {"running": {}}}]}},
         ]})),
         "/apis/apps/v1/namespaces/shop/replicasets" => ok(serde_json::json!({"items": [
             {"metadata": {"name": "cart-5c", "namespace": "shop",
                 "ownerReferences": [{"kind": "Deployment", "name": "cart"}]}},
+            {"metadata": {"name": "checkout-9d", "namespace": "shop",
+                "ownerReferences": [{"kind": "Deployment", "name": "checkout"}]}},
         ]})),
         "/apis/batch/v1/namespaces/shop/jobs" => ok(serde_json::json!({"items": []})),
         "/api/v1/namespaces/web/pods/api-7f-a/log" => (
@@ -939,6 +951,32 @@ async fn kubernetes_mode_without_namespaces_lists_cluster_wide() {
     let requests = requests.lock().await;
     assert_eq!(requests.len(), 1);
     assert!(requests[0].starts_with(&format!("{APPS_API}/applications")));
+}
+
+#[tokio::test]
+async fn kubernetes_refresh_lists_a_shared_namespace_once_for_every_app() {
+    let (plugin, requests) = cluster_plugin(&[("namespaces", "shared")]).await;
+
+    let pipelines = plugin.fetch_pipelines().await.unwrap();
+
+    let status_of = |name: &str| {
+        pipelines
+            .iter()
+            .find(|pipeline| pipeline.name == name)
+            .map(|pipeline| pipeline.status)
+    };
+    assert_eq!(pipelines.len(), 2);
+    assert_eq!(status_of("cart"), Some(PipelineStatus::Degraded));
+    assert_eq!(status_of("checkout"), Some(PipelineStatus::Running));
+    let requests = requests.lock().await;
+    for kind in ["pods", "replicasets", "jobs"] {
+        let suffix = format!("/namespaces/shop/{kind}");
+        let lists = requests
+            .iter()
+            .filter(|request| request.split('?').next().unwrap().ends_with(&suffix))
+            .count();
+        assert_eq!(lists, 1, "{kind}");
+    }
 }
 
 #[tokio::test]
