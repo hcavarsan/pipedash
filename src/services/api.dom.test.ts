@@ -14,6 +14,7 @@ const { useTriggerWorkflow } = await import('../features/runs/queries/useWorkflo
 const { apiService } = await import('./api')
 const { getErrorCode, isTransientError } = await import('../types/errors')
 const { HttpClient } = await import('./http')
+const { useAuthStore } = await import('../stores/authStore')
 
 notifyManager.setNotifyFunction((callback) => act(callback))
 
@@ -148,4 +149,17 @@ test('reconnecting sends only the completed flow and never automatically retries
       body: JSON.stringify({ flow_id: 'completed-flow' }),
     },
   ])
+})
+
+test('rejected calls only end the session when three come in a row', async (context) => {
+  const statuses = [401, 401, 200, 401, 401]
+  context.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: statuses.shift() ?? 500 }))
+  useAuthStore.getState().setToken('vault-password')
+  const client = new HttpClient()
+
+  for (let call = 0; call < 5; call += 1) {
+    await client.request('GET', '/api/v1/pipelines').catch(() => undefined)
+  }
+
+  assert.equal(useAuthStore.getState().token, 'vault-password')
 })
