@@ -2,7 +2,7 @@ name: pipedash-demo
 
 services:
   postgres:
-    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     environment:
       POSTGRES_USER: pipedash
       POSTGRES_PASSWORD: ${DEMO_READER_PASSWORD:-pipedash-reader}
@@ -110,7 +110,7 @@ services:
     restart: unless-stopped
 
   k8s-seed:
-    image: alpine/k8s:1.37.2@sha256:7a82aeefea3d554a43a8676b137f2b88bae6c1fe11c13862b191b3a086cc28c0
+    image: alpine/k8s:1.37.3@sha256:13dc944ef9f90986517337e9145e0f25457a825ff2b5c285e06252542326e5aa
     entrypoint: ["/bin/sh", "/seed/seed.sh"]
     environment:
       KUBECONFIG: /shared/kubeconfig
@@ -163,7 +163,7 @@ services:
     restart: unless-stopped
 
   komodo-docker:
-    image: docker:28-dind@sha256:2a232a42256f70d78e3cc5d2b5d6b3276710a0de0596c145f627ecfae90282ac
+    image: docker:29-dind@sha256:788c403e819858c41171119a6fa32ac79431d3ea5b50596a9712a5a7db5a1679
     privileged: true
     environment:
       DOCKER_TLS_CERTDIR: ""
@@ -189,7 +189,7 @@ services:
     restart: unless-stopped
 
   komodo-seed:
-    image: alpine/k8s:1.37.2@sha256:7a82aeefea3d554a43a8676b137f2b88bae6c1fe11c13862b191b3a086cc28c0
+    image: alpine/k8s:1.37.3@sha256:13dc944ef9f90986517337e9145e0f25457a825ff2b5c285e06252542326e5aa
     entrypoint: ["/bin/sh", "/seed/seed.sh"]
     environment:
       KOMODO_PASSWORD: ${DEMO_ADMIN_PASSWORD:-pipedash-admin}
@@ -272,7 +272,7 @@ services:
     restart: unless-stopped
 
   relay-egress:
-    image: nginx:1.31.9-alpine@sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7
+    image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
     entrypoint: ["nginx", "-e", "stderr", "-c", "/etc/nginx/egress.conf", "-g", "daemon off;"]
     user: "101:101"
     read_only: true
@@ -294,7 +294,7 @@ services:
     restart: unless-stopped
 
   gateway:
-    image: nginx:1.31.9-alpine@sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7
+    image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
     user: "101:101"
     read_only: true
     cap_drop: [ALL]
@@ -318,7 +318,7 @@ services:
     restart: unless-stopped
 
   tunnel:
-    image: cloudflare/cloudflared:2026.11.1@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d
+    image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
     command: tunnel --no-autoupdate run
     profiles: [public]
     environment:
@@ -330,7 +330,7 @@ services:
     restart: unless-stopped
 
   views-seed:
-    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     entrypoint: ["/bin/sh", "/seed/seed.sh"]
     environment:
       PGHOST: postgres
