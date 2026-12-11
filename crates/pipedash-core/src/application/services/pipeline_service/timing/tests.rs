@@ -3,7 +3,11 @@ use chrono::{
     Utc,
 };
 
-use super::run_pace;
+use super::{
+    run_pace,
+    waits_for_review,
+    waits_in_queue,
+};
 use crate::application::test_support::stub_run;
 use crate::domain::{
     PipelineRun,
@@ -62,4 +66,23 @@ fn run_pace_should_mark_a_queued_run_stuck_past_the_limit_unless_it_awaits_revie
     let pace = run_pace(&approval, None, QUEUE_LIMIT, now);
     assert!(!pace.queued && !pace.stuck);
     assert_eq!(pace.queue_limit_seconds, None);
+}
+
+#[test]
+fn waits_for_review_flags_only_pending_runs_marked_as_awaiting_review() {
+    let (mut pending, _) = run_started(PipelineStatus::Pending, 30);
+    assert!(!waits_for_review(&pending));
+    pending
+        .metadata
+        .insert("awaiting_review".into(), serde_json::json!(true));
+    assert!(waits_for_review(&pending));
+    assert!(!waits_in_queue(&pending));
+
+    for status in [PipelineStatus::Running, PipelineStatus::Success] {
+        let (mut other, _) = run_started(status.clone(), 30);
+        other
+            .metadata
+            .insert("awaiting_review".into(), serde_json::json!(true));
+        assert!(!waits_for_review(&other), "{status:?}");
+    }
 }

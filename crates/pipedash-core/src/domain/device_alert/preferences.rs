@@ -133,6 +133,7 @@ pub fn change_preferences(
                 AlertKind::Degraded => &mut preferences.degraded,
                 AlertKind::LongRun => &mut preferences.long_run,
                 AlertKind::StuckQueue => &mut preferences.stuck_queue,
+                AlertKind::AwaitingReview => &mut preferences.awaiting_review,
                 AlertKind::Outage => &mut preferences.outage,
                 AlertKind::Recovered => &mut preferences.recovered,
                 AlertKind::Finished | AlertKind::Quiet | AlertKind::Test => {

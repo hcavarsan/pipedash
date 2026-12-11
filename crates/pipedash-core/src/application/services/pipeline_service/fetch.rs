@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::Utc;
+use pipedash_plugin_api::plugin::defaults::awaits_review;
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::time::{
     timeout,
@@ -202,7 +203,9 @@ impl PipelineService {
             match old_by_id.get(pipeline.id.as_str()) {
                 Some(previous)
                     if previous.status == pipeline.status
-                        && previous.last_run == pipeline.last_run => {}
+                        && previous.last_run == pipeline.last_run
+                        && awaits_review(&previous.metadata)
+                            == awaits_review(&pipeline.metadata) => {}
                 _ => {
                     changed_ids.push(pipeline.id.clone());
                     if !retains_run_history {

@@ -818,6 +818,33 @@ async fn missing_repo_is_skipped_while_the_others_are_returned() {
 }
 
 #[tokio::test]
+async fn a_workflow_whose_latest_run_waits_for_review_is_flagged() {
+    let (plugin, _recorded, server) =
+        serve(&[("selected_items", "acme/ok")], |_, path| match path {
+            "/api/v3/repos/acme/ok/actions/workflows" => workflows_of_ok_repo(),
+            "/api/v3/repos/acme/ok/actions/runs" => ok(serde_json::json!({
+                "total_count": 2,
+                "workflow_runs": [
+                    waiting_run(),
+                    finished_run(9002, 6, "completed", Some("success"))
+                ]
+            })),
+            path => panic!("Unexpected stub request: {path}"),
+        })
+        .await;
+
+    let pipelines = plugin.fetch_pipelines().await.unwrap();
+
+    assert_eq!(pipelines.len(), 1);
+    assert_eq!(pipelines[0].status, PipelineStatus::Pending);
+    assert_eq!(
+        pipelines[0].metadata.get("awaiting_review"),
+        Some(&serde_json::json!(true))
+    );
+    server.abort();
+}
+
+#[tokio::test]
 async fn rate_limit_on_latest_run_fails_instead_of_reporting_pending() {
     let (plugin, _recorded, server) =
         serve(&[("selected_items", "acme/ok")], |_, path| match path {

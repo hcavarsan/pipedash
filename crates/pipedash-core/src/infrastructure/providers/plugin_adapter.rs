@@ -118,6 +118,7 @@ impl PluginAdapter {
             metadata: plugin_pipeline.metadata,
             overdue_run: None,
             stuck_queue_run: None,
+            awaiting_review_run: None,
             typical_duration_seconds: None,
             cadence: None,
             actions: Default::default(),

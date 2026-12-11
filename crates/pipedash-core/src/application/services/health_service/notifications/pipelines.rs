@@ -14,6 +14,7 @@ use crate::domain::{
 };
 
 pub(super) const STUCK_QUEUE_EVENT: &str = "is waiting in the queue too long";
+pub(super) const AWAITING_REVIEW_EVENT: &str = "is waiting for deployment review";
 
 impl NotificationState {
     pub(super) fn observe_pipelines(
@@ -60,6 +61,15 @@ impl NotificationState {
                         pipeline,
                         STUCK_QUEUE_EVENT,
                         AlertKind::StuckQueue,
+                    ));
+                }
+                if pipeline.awaiting_review_run.is_some()
+                    && old.review != pipeline.awaiting_review_run
+                {
+                    found.push(self.pipeline_notice(
+                        pipeline,
+                        AWAITING_REVIEW_EVENT,
+                        AlertKind::AwaitingReview,
                     ));
                 }
                 if pipeline.overdue_run.is_some() && old.overdue != pipeline.overdue_run {
@@ -215,6 +225,9 @@ fn next_mark(
     }
     if mark.stuck.is_none() {
         mark.stuck = old.stuck.clone();
+    }
+    if mark.review.is_none() {
+        mark.review = old.review.clone();
     }
     mark.checked_at = old.checked_at;
     if pipeline.cadence.is_none() && pipeline.last_run == old.last_run {

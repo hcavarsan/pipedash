@@ -84,6 +84,20 @@ const lists = () => useNotificationStore.getState().preferences
 const WATCH = { pipeline_id: PIPELINE, since: '2026-11-01T10:00:00.000Z' }
 const FIRED_AT = '2026-11-01T10:30:00.000Z'
 
+test('a missing awaiting_review preference defaults on and an explicit choice is kept', () => {
+  const { preferences: legacy } = migrateNotificationSettings({ preferences: { stuck_queue: false } }, 2)
+  assert.equal(legacy.awaiting_review, true)
+  assert.equal(legacy.stuck_queue, false)
+  assert.equal(DEFAULT_NOTIFICATION_PREFERENCES.awaiting_review, true)
+
+  const { preferences: off } = migrateNotificationSettings({ preferences: { awaiting_review: false } }, 2)
+  assert.equal(off.awaiting_review, false)
+
+  useNotificationStore.setState({ preferences: { ...DEFAULT_NOTIFICATION_PREFERENCES, awaiting_review: false } })
+  useNotificationStore.getState().adoptPreferences({ ...DEFAULT_NOTIFICATION_PREFERENCES, awaiting_review: true })
+  assert.equal(useNotificationStore.getState().preferences.awaiting_review, true)
+})
+
 test('marking a request fired keeps it but it stops being pending', () => {
   const other = { pipeline_id: 'other', since: WATCH.since }
   useNotificationStore.setState({ preferences: { ...DEFAULT_NOTIFICATION_PREFERENCES, watch_once: [WATCH, other] } })

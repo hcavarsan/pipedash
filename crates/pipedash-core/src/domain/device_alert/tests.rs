@@ -6,6 +6,8 @@ fn kinds_round_trip_through_their_wire_names() {
         AlertKind::Failed,
         AlertKind::Degraded,
         AlertKind::LongRun,
+        AlertKind::StuckQueue,
+        AlertKind::AwaitingReview,
         AlertKind::Outage,
         AlertKind::Recovered,
         AlertKind::Finished,
@@ -25,9 +27,45 @@ fn tones_group_kinds_by_severity() {
     assert_eq!(AlertKind::Failed.tone(), "danger");
     assert_eq!(AlertKind::Degraded.tone(), "danger");
     assert_eq!(AlertKind::LongRun.tone(), "warning");
+    assert_eq!(AlertKind::StuckQueue.tone(), "warning");
+    assert_eq!(AlertKind::AwaitingReview.tone(), "warning");
     assert_eq!(AlertKind::Outage.tone(), "warning");
     assert_eq!(AlertKind::Recovered.tone(), "success");
     assert_eq!(AlertKind::Test.tone(), "success");
+}
+
+#[test]
+fn review_alerts_follow_the_same_switches_as_every_other_kind() {
+    let allows = |preferences: &NotificationPreferences| {
+        preferences.allows(AlertKind::AwaitingReview, &[1], Some("stub__1__web"), None)
+    };
+
+    assert!(allows(&NotificationPreferences::default()));
+    assert!(!allows(&NotificationPreferences {
+        awaiting_review: false,
+        ..NotificationPreferences::default()
+    }));
+
+    let muted_pipeline = NotificationPreferences {
+        muted_pipelines: vec!["stub__1__web".into()],
+        ..NotificationPreferences::default()
+    };
+    assert!(!allows(&muted_pipeline));
+
+    let muted_provider = NotificationPreferences {
+        muted_providers: vec![1],
+        ..NotificationPreferences::default()
+    };
+    assert!(!muted_provider.allows(AlertKind::AwaitingReview, &[1], None, None));
+    assert!(muted_provider.allows(AlertKind::AwaitingReview, &[1, 2], None, None));
+
+    let watched = NotificationPreferences {
+        awaiting_review: false,
+        watched_pipelines: vec!["stub__1__web".into()],
+        ..NotificationPreferences::default()
+    };
+    assert!(allows(&watched));
+    assert!(!allows(&watched.kinds_only()));
 }
 
 #[test]
@@ -199,6 +237,20 @@ fn missing_preference_fields_keep_their_defaults() {
             ..NotificationPreferences::default()
         }
     );
+}
+
+#[test]
+fn a_stored_preference_without_awaiting_review_stays_on() {
+    let legacy: NotificationPreferences = serde_json::from_value(serde_json::json!({
+        "stuck_queue": false
+    }))
+    .unwrap();
+    assert!(legacy.awaiting_review);
+    assert!(!legacy.stuck_queue);
+
+    let off: NotificationPreferences =
+        serde_json::from_value(serde_json::json!({ "awaiting_review": false })).unwrap();
+    assert!(!off.awaiting_review);
 }
 
 #[test]
