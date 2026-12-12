@@ -34,6 +34,19 @@ runs:
       with:
         distribution: temurin
         java-version: "21"
+        cache: ${{ inputs.cache == 'true' && 'gradle' || '' }}
+        cache-dependency-path: |
+          bun.lock
+          Cargo.lock
+          android/fastlane/android_project.rb
+          crates/tauri-plugin-pipedash-native/android/build.gradle.kts
+
+    - name: Cache Gradle wrapper
+      if: ${{ inputs.cache == 'true' }}
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.gradle/wrapper
+        key: gradle-wrapper-${{ runner.os }}-${{ hashFiles('bun.lock') }}
 
     - name: Install Ruby
       uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
