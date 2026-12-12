@@ -270,10 +270,13 @@ fn guarded(router: Router<AppState>, state: AppState) -> Router {
 #[cfg(feature = "embedded-frontend")]
 fn with_frontend(router: Router<AppState>, base_path: Option<String>) -> Router<AppState> {
     match base_path {
-        Some(base_path) => router.fallback(get(move |uri| {
-            let base_path = base_path.clone();
-            async move { static_files::serve_static(uri, &base_path) }
-        })),
+        Some(base_path) => router.fallback(
+            get(move |uri| {
+                let base_path = base_path.clone();
+                async move { static_files::serve_static(uri, &base_path) }
+            })
+            .layer(tower_http::compression::CompressionLayer::new()),
+        ),
         None => router.fallback(get(|| async { StatusCode::NOT_FOUND })),
     }
 }
