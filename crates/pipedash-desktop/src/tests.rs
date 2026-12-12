@@ -59,6 +59,19 @@ fn the_desktop_config_templates_turn_status_pages_on() {
 }
 
 #[test]
+fn an_existing_desktop_config_survives_a_relaunch() {
+    let root = tempfile::tempdir().unwrap();
+    let config_path = root.path().join("config.toml");
+    let saved = "[general]\ndefault_refresh_interval = 45\n\n[storage]\nbackend = \"postgres\"\n\n\
+                 [storage.postgres]\nconnection_string = \"postgresql://pipedash@db.internal/pipedash\"\n";
+    std::fs::write(&config_path, saved).unwrap();
+
+    assert_eq!(ensure_desktop_config(root.path(), &config_path), Ok(false));
+
+    assert_eq!(std::fs::read_to_string(&config_path).unwrap(), saved);
+}
+
+#[test]
 fn a_config_from_an_old_app_container_follows_the_current_one() {
     let root = tempfile::tempdir().unwrap();
     let config_path = root.path().join("config.toml");
