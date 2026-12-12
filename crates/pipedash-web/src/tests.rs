@@ -514,3 +514,31 @@ async fn cctray_feed_requires_the_token() {
         StatusCode::UNAUTHORIZED
     );
 }
+
+#[cfg(feature = "embedded-frontend")]
+#[tokio::test]
+async fn the_frontend_is_served_gzipped_when_the_browser_accepts_it() {
+    let state = AppState::config_error(
+        Arc::new(WebSocketEventBus::new()),
+        "test".into(),
+        crate::test_support::registry(),
+    );
+    let app = app(state, Some("/".into()));
+
+    let response = app
+        .oneshot(
+            axum::http::Request::builder()
+                .uri("/")
+                .header(header::ACCEPT_ENCODING, "gzip")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers().get(header::CONTENT_ENCODING),
+        Some(&header::HeaderValue::from_static("gzip"))
+    );
+}
