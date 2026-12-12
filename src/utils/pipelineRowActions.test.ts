@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { viewPipelineFixture } from '../testing/fixtures'
+import { pipelineActionsFixture } from '../testing/presentation'
 import type { PipelineActions, SectionMenuTarget } from '../types/pipelineRows'
-import { rowMenuItems } from './pipelineRowActions'
+import { rowMenuItems, workflowMenuItems } from './pipelineRowActions'
 
 const ignore = () => undefined
 
@@ -52,3 +53,39 @@ for (const kind of ['repository', 'view'] as const) {
     assert.equal(labels.includes('Refresh'), false)
   })
 }
+
+const blockedTriggers = [
+  { reason: 'The workflow is disabled', label: 'Trigger unavailable: The workflow is disabled' },
+  { reason: null, label: 'Trigger' },
+]
+
+for (const { reason, label } of blockedTriggers) {
+  test(`a blocked trigger with reason ${reason} stays in the pipeline menu, disabled`, () => {
+    const triggered: string[] = []
+    const pipeline = viewPipelineFixture({
+      actions: pipelineActionsFixture({ trigger: { allowed: false, reason } }),
+    })
+    const actions = { ...sectionActions([]), onTrigger: () => triggered.push(pipeline.id) }
+
+    const trigger = workflowMenuItems(pipeline, actions).find((item) => item.label.startsWith('Trigger'))
+
+    assert.ok(trigger)
+    assert.equal(trigger.disabled, true)
+    assert.equal(trigger.label, label)
+    trigger.onClick()
+    assert.deepEqual(triggered, [])
+  })
+}
+
+test('an allowed trigger in the pipeline menu runs the trigger', () => {
+  const triggered: string[] = []
+  const pipeline = viewPipelineFixture()
+  const actions = { ...sectionActions([]), onTrigger: () => triggered.push(pipeline.id) }
+
+  const trigger = workflowMenuItems(pipeline, actions).find((item) => item.label === 'Trigger')
+
+  assert.ok(trigger)
+  assert.notEqual(trigger.disabled, true)
+  trigger.onClick()
+  assert.deepEqual(triggered, [pipeline.id])
+})
