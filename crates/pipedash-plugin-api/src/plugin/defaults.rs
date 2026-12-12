@@ -29,6 +29,10 @@ pub fn awaits_review(metadata: &std::collections::HashMap<String, Value>) -> boo
     flag(metadata, "awaiting_review")
 }
 
+pub fn is_on_hold(metadata: &std::collections::HashMap<String, Value>) -> bool {
+    flag(metadata, "on_hold")
+}
+
 fn truthy(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) => false,
