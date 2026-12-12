@@ -155,6 +155,25 @@ test('a retention below one is rejected without saving', async (context) => {
   assert.equal(backend.config.default_retention_days, 7)
 })
 
+test('picking a preset after a blank custom field drops the draft and its error', async (context) => {
+  const user = userEvent.setup({ document })
+  const backend = mockBackend(context)
+  await renderMetrics()
+  const days = await openCustomDays(user)
+
+  await user.clear(days)
+  await user.tab()
+  assert.ok((await view().findAllByText(/enter a number/i)).length > 0)
+
+  await user.click(await view().findByRole('combobox', { name: 'Retention period' }))
+  await user.click(await view().findByRole('option', { name: /30 days/i, hidden: true }))
+  await waitFor(() => assert.equal(backend.config.default_retention_days, 30))
+  assert.equal(view().queryAllByText(/enter a number/i).length, 0)
+
+  const reopened = await openCustomDays(user)
+  assert.equal(reopened.value, '30')
+})
+
 test('a retention the backend rejects shows its message and is not applied', async (context) => {
   const user = userEvent.setup({ document })
   const backend = mockBackend(context)
