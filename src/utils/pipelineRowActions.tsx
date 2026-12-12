@@ -101,13 +101,19 @@ export function workflowMenuItems(
     })
   }
 
-  if (pipeline.actions.trigger.allowed) {
-    items.push({
-      label: terminology?.trigger ?? 'Trigger',
-      icon: triggerIcon(pipeline),
-      onClick: () => actions.onTrigger(pipeline),
-    })
-  }
+  const trigger = pipeline.actions.trigger
+  const triggerLabel = terminology?.trigger ?? 'Trigger'
+
+  items.push({
+    label: trigger.allowed || !trigger.reason ? triggerLabel : `${triggerLabel} unavailable: ${trigger.reason}`,
+    icon: triggerIcon(pipeline),
+    disabled: !trigger.allowed,
+    onClick: () => {
+      if (trigger.allowed) {
+        actions.onTrigger(pipeline)
+      }
+    },
+  })
 
   if (pipeline.actions.enable.allowed) {
     items.push({
