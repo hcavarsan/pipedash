@@ -392,3 +392,35 @@ async fn cctray_feed_lists_cached_pipelines_with_links_back() {
         "{xml}"
     );
 }
+
+#[tokio::test]
+async fn cctray_links_keep_the_proxy_base_path_and_the_first_forwarded_scheme() {
+    let data_dir =
+        std::env::temp_dir().join(format!("pipedash-cctray-proxy-{}", std::process::id()));
+    let (app, provider_id, pipeline_service) = app_with_stub(&data_dir, RunsStub::default()).await;
+    let app = app.layer(Extension(FrontendBasePath("/pipedash/".into())));
+
+    fetch_now(&pipeline_service, provider_id).await;
+    let response = app
+        .oneshot(
+            Request::get("/cctray.xml")
+                .header("host", "dash.example.com")
+                .header("x-forwarded-proto", "https, http")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let xml = String::from_utf8(body.to_vec()).unwrap();
+    let _ = std::fs::remove_dir_all(&data_dir);
+
+    assert!(
+        xml.contains(&format!(
+            "webUrl=\"https://dash.example.com/pipedash/pipelines/stub__{provider_id}__build\""
+        )),
+        "{xml}"
+    );
+}
