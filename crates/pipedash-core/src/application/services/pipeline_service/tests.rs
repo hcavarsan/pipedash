@@ -981,6 +981,36 @@ async fn a_second_refresh_all_joins_the_running_one() {
 }
 
 #[tokio::test]
+async fn refresh_all_after_an_abandoned_one_runs_again() {
+    let h = Harness::new().await;
+    let gate = Gate::new();
+    let (_, stub) = h.add_stub(|id| StubProvider::new(id).gated(&gate)).await;
+    h.start().await;
+    let abandoned = tokio::spawn({
+        let service = Arc::clone(&h.pipeline_service);
+        async move { service.refresh_all().await }
+    });
+    gate.arrived().await;
+    abandoned.abort();
+    gate.open();
+    while h
+        .pipeline_service
+        .refresh_flight
+        .lock()
+        .await
+        .as_ref()
+        .is_some_and(|(task, _)| !task.is_finished())
+    {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    let next = h.pipeline_service.refresh_all().await.unwrap();
+
+    assert_eq!(next[0].state, RefreshState::Recent);
+    assert_eq!(stub.fetch_count(), 1);
+}
+
+#[tokio::test]
 async fn refresh_all_keeps_the_run_history_of_plugins_that_retain_it() {
     let h = Harness::new().await;
     h.start().await;

@@ -15,7 +15,10 @@ use tokio::sync::{
     Mutex,
     Semaphore,
 };
-use tokio::task::JoinSet;
+use tokio::task::{
+    AbortHandle,
+    JoinSet,
+};
 use tokio_util::sync::CancellationToken;
 
 use crate::application::fetch_scheduler::FetchScheduler;
@@ -74,7 +77,10 @@ const FORCE_FEEDS_MIN_AGE: Duration = Duration::from_secs(15);
 pub(crate) const OVERDUE_RECENT_RUNS: usize = 20;
 pub(crate) const OVERDUE_CONCURRENT_CHECKS: usize = 4;
 
-type RefreshFlight = Shared<BoxFuture<'static, DomainResult<Vec<RefreshResult>>>>;
+type RefreshFlight = (
+    AbortHandle,
+    Shared<BoxFuture<'static, DomainResult<Vec<RefreshResult>>>>,
+);
 
 #[derive(Clone, PartialEq)]
 struct RunTiming {
