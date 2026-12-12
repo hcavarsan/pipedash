@@ -28,6 +28,21 @@ test('a blank commit sets the error and does not save', () => {
   assert.deepEqual(saves, [])
 })
 
+test('reset drops the draft and its error and shows the saved value', () => {
+  const saves: number[] = []
+  const { result } = renderHook(() =>
+    useNumberDraft({ saved: 7, min: 1, save: async (value) => void saves.push(value) })
+  )
+
+  act(() => result.current.onChange(''))
+  act(() => result.current.commit())
+  act(() => result.current.reset())
+
+  assert.equal(result.current.value, 7)
+  assert.equal(result.current.error, null)
+  assert.deepEqual(saves, [])
+})
+
 test('a value below the minimum or not an integer does not save', () => {
   const saves: number[] = []
   const { result } = renderHook(() =>

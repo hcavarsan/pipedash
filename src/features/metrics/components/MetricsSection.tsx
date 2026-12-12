@@ -65,8 +65,9 @@ const MetricsForm = ({ config }: { config: GlobalMetricsConfig }): ReactNode => 
     }
 
     setMode('preset')
+    retention.reset()
 
-    const retention = Number(value)
+    const days = Number(value)
 
     if (isSaving) {
       return
@@ -74,7 +75,7 @@ const MetricsForm = ({ config }: { config: GlobalMetricsConfig }): ReactNode => 
 
     startTransition(async () => {
       try {
-        await update.mutateAsync({ enabled: config.enabled, retentionDays: retention })
+        await update.mutateAsync({ enabled: config.enabled, retentionDays: days })
         setCommandError(null)
       } catch (error) {
         setCommandError(errorMessage(error, 'Try saving the retention period again.'))

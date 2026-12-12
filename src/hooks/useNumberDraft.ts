@@ -14,6 +14,7 @@ interface NumberDraft {
   pending: boolean
   onChange: (value: string | number) => void
   commit: () => void
+  reset: () => void
 }
 
 interface Draft {
@@ -92,5 +93,10 @@ export function useNumberDraft({ saved, min, save }: NumberDraftOptions): Number
     void run(target, value)
   }
 
-  return { value, error, pending, onChange, commit }
+  const reset = (): void => {
+    setDraft(null)
+    setError(null)
+  }
+
+  return { value, error, pending, onChange, commit, reset }
 }
