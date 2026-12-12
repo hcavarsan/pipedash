@@ -33,7 +33,7 @@ impl MigrationOrchestrator {
         Ok(())
     }
 
-    fn verify_providers(
+    pub(super) fn verify_providers(
         options: &MigrationOptions, source_providers: &[ProviderConfig],
         target_providers: &[ProviderConfig],
     ) -> DomainResult<()> {
@@ -77,7 +77,7 @@ impl MigrationOrchestrator {
         Ok(())
     }
 
-    async fn verify_tokens(
+    pub(super) async fn verify_tokens(
         &self, options: &MigrationOptions, target_manager: &StorageManager,
     ) -> DomainResult<()> {
         let source_tokens = self.source_token_store.get_all_tokens().await?;
