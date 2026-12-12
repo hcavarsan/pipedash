@@ -6,6 +6,7 @@ import { type ReactNode, startTransition, useActionState, useRef, useState } fro
 import { FormErrorDisplay } from '../../../components/common/FormErrorDisplay'
 import { SubmitButton } from '../../../components/forms/SubmitButton'
 import { useBlurValidation } from '../../../hooks/useBlurValidation'
+import { useFormEnterNavigation } from '../../../hooks/useFormEnterNavigation'
 import { logger } from '../../../lib/logger'
 import { getErrorCode } from '../../../types/errors'
 import { errorMessage } from '../../../utils/errorDisplay'
@@ -79,6 +80,7 @@ export function ConnectServerForm({ mobileShell, link, alerts }: ConnectServerFo
   const pairAlerts = usePairAlertHost()
   const formRef = useRef<HTMLFormElement>(null)
   const focusFirstInvalid = useFocusFirstInvalid(formRef)
+  useFormEnterNavigation(formRef)
 
   const connectAction = async (_previous: ConnectActionState, formData: FormData): Promise<ConnectActionState> => {
     const submittedAddress = fieldValue(formData, 'address').trim()
