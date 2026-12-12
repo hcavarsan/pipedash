@@ -1012,6 +1012,46 @@ async fn refresh_all_keeps_the_run_history_of_plugins_that_retain_it() {
 }
 
 #[tokio::test]
+async fn refresh_all_keeps_the_cached_run_history_of_a_provider_that_fails() {
+    let h = Harness::new().await;
+    let (provider_id, stub) = h
+        .add_stub(|id| StubProvider::new(id).failing(DomainError::NetworkError("offline".into())))
+        .await;
+    let pipeline = pipeline(provider_id, "web", PipelineStatus::Success);
+    h.repository
+        .update_pipelines_cache(provider_id, std::slice::from_ref(&pipeline))
+        .await
+        .unwrap();
+    let runs: Vec<PipelineRun> = (1..=30).map(|n| stub_run(&pipeline.id, n, 60)).collect();
+    h.repository
+        .cache_run_history(&pipeline.id, &runs)
+        .await
+        .unwrap();
+    stub.failing_histories
+        .lock()
+        .unwrap()
+        .push(pipeline.id.clone());
+    h.start().await;
+
+    let results = h.pipeline_service.refresh_all().await.unwrap();
+
+    assert_eq!(results[0].state, RefreshState::Failed);
+    assert_eq!(
+        h.repository
+            .get_cached_run_count(&pipeline.id)
+            .await
+            .unwrap(),
+        30
+    );
+    let page = h
+        .pipeline_service
+        .query_run_history(&pipeline.id, RunHistoryQuery::page(1, 20))
+        .await
+        .unwrap();
+    assert_eq!(page.runs.len(), 20);
+}
+
+#[tokio::test]
 async fn a_changed_pipeline_clears_its_run_cache_unless_the_plugin_retains_history() {
     let h = Harness::new().await;
     let (plain, plain_stub) = h.add_stub(StubProvider::new).await;

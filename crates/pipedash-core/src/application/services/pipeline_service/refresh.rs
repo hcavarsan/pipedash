@@ -174,19 +174,6 @@ impl PipelineService {
 
     async fn run_refresh_all(&self) -> DomainResult<Vec<RefreshResult>> {
         let providers = self.repository.config_backend().list_providers().await?;
-        for provider in &providers {
-            let Some(id) = provider.id else {
-                continue;
-            };
-            if !self
-                .provider_service
-                .retains_run_history(&provider.provider_type)
-            {
-                if let Err(e) = self.repository.clear_provider_run_history(id).await {
-                    tracing::warn!(provider_id = id, error = %e, "Failed to clear run history before refresh");
-                }
-            }
-        }
         self.health.send(HealthInput::ForceFeeds {
             min_age: FORCE_FEEDS_MIN_AGE,
         });
@@ -195,7 +182,40 @@ impl PipelineService {
             .filter_map(|provider| provider.id)
             .collect();
 
-        Ok(self.fetch_now(&ids, Self::REFRESH_DEADLINE).await)
+        let results = self.fetch_now(&ids, Self::REFRESH_DEADLINE).await;
+        for provider in &providers {
+            let Some(id) = provider.id else {
+                continue;
+            };
+            let fetched = results
+                .iter()
+                .any(|result| result.provider_id == id && result.state == RefreshState::Ok);
+            if fetched
+                && !self
+                    .provider_service
+                    .retains_run_history(&provider.provider_type)
+            {
+                self.invalidate_provider_run_cache(id).await;
+            }
+        }
+        Ok(results)
+    }
+
+    async fn invalidate_provider_run_cache(&self, provider_id: i64) {
+        let pipelines = match self
+            .repository
+            .get_cached_pipelines(Some(provider_id))
+            .await
+        {
+            Ok(pipelines) => pipelines,
+            Err(error) => {
+                tracing::warn!(provider_id, %error, "Failed to clear run history after refresh");
+                return;
+            }
+        };
+        for pipeline in pipelines {
+            self.invalidate_run_cache(&pipeline.id).await;
+        }
     }
 }
 
