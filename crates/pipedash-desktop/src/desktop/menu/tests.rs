@@ -372,7 +372,7 @@ fn a_client_that_is_not_connected_shows_the_host_and_nothing_private() {
 }
 
 #[test]
-fn refresh_messages_prefer_failures_over_pending_over_missing() {
+fn refresh_messages_prefer_failures_over_missing_and_leave_slow_providers_alone() {
     let result = |state| RefreshResult {
         provider_id: 1,
         state,
@@ -382,11 +382,15 @@ fn refresh_messages_prefer_failures_over_pending_over_missing() {
 
     assert_eq!(refresh_message(&[result(RefreshState::Ok)]), None);
     assert_eq!(
+        refresh_message(&[result(RefreshState::Ok), result(RefreshState::Pending)]),
+        None
+    );
+    assert_eq!(
         refresh_message(&[
             result(RefreshState::NotFound),
             result(RefreshState::Pending)
         ]),
-        Some("Refresh still in progress".to_string())
+        Some("Provider no longer available".to_string())
     );
     assert_eq!(
         refresh_message(&[result(RefreshState::Pending), result(RefreshState::Failed)]),
