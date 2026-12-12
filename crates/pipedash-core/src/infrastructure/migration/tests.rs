@@ -1042,3 +1042,125 @@ async fn views_and_pins_survive_a_restart_and_a_storage_migration() {
         .unwrap();
     assert_eq!(snapshot(migrated, target_provider), before);
 }
+
+fn named_providers(names: &[&str]) -> Vec<ProviderConfig> {
+    names
+        .iter()
+        .map(|name| ProviderConfig {
+            id: None,
+            name: name.to_string(),
+            provider_type: "stub".to_string(),
+            token: String::new(),
+            config: HashMap::new(),
+            refresh_interval: 30,
+            version: None,
+        })
+        .collect()
+}
+
+fn provider_check(clean_target: bool, source: &[&str], target: &[&str]) -> Result<(), String> {
+    let options = MigrationOptions {
+        clean_target,
+        ..Default::default()
+    };
+    MigrationOrchestrator::verify_providers(
+        &options,
+        &named_providers(source),
+        &named_providers(target),
+    )
+    .map_err(|error| error.to_string())
+}
+
+#[test]
+fn a_storage_move_that_lost_a_provider_does_not_pass_the_check() {
+    let error = provider_check(false, &["a", "b"], &["a"]).unwrap_err();
+
+    assert!(
+        error.contains("Provider 'b' from source was not found in target"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_clean_storage_move_with_an_extra_provider_does_not_pass_the_check() {
+    let error = provider_check(true, &["a"], &["a", "old"]).unwrap_err();
+
+    assert!(error.contains("Provider count mismatch"), "{error}");
+}
+
+#[test]
+fn a_merging_storage_move_keeps_the_providers_already_in_the_target() {
+    assert_eq!(provider_check(false, &["a"], &["a", "old"]), Ok(()));
+    assert_eq!(provider_check(true, &["a", "b"], &["b", "a"]), Ok(()));
+}
+
+#[tokio::test]
+async fn a_storage_move_that_lost_a_token_does_not_pass_the_check() {
+    let source_dir = TempDir::new().unwrap();
+    let source = create_test_manager(&source_dir).await;
+    let source_tokens = source.token_store().await;
+    source_tokens.store_token(1, "tok-a").await.unwrap();
+    source_tokens.store_token(2, "tok-b").await.unwrap();
+    let target_dir = TempDir::new().unwrap();
+    let target = create_test_manager(&target_dir).await;
+    target
+        .token_store()
+        .await
+        .store_token(1, "tok-a")
+        .await
+        .unwrap();
+    let orchestrator = MigrationOrchestrator::from_manager(&source, None, None).await;
+
+    let error = orchestrator
+        .verify_tokens(&MigrationOptions::default(), &target)
+        .await
+        .unwrap_err()
+        .to_string();
+
+    assert!(error.contains("Token count too low"), "{error}");
+}
+
+#[tokio::test]
+async fn the_storage_move_check_runs_the_provider_check_before_the_switch() {
+    let source_dir = TempDir::new().unwrap();
+    let source = create_test_manager(&source_dir).await;
+    for provider in named_providers(&["a", "b"]) {
+        source
+            .config_backend()
+            .create_provider(&provider)
+            .await
+            .unwrap();
+    }
+    let target_dir = TempDir::new().unwrap();
+    let target = create_test_manager(&target_dir).await;
+    for provider in named_providers(&["a"]) {
+        target
+            .config_backend()
+            .create_provider(&provider)
+            .await
+            .unwrap();
+    }
+    let orchestrator = MigrationOrchestrator::from_manager(&source, None, None).await;
+    let plan = MigrationPlan {
+        from: source.config().clone(),
+        to: target.config().clone(),
+        steps: vec![MigrationStep::VerifyMigration],
+        migrate_tokens: false,
+        migrate_configs: true,
+        migrate_cache: false,
+        backend_changed: false,
+        data_dir_changed: true,
+        created_at: Utc::now(),
+    };
+
+    let error = orchestrator
+        .verify_migration(&plan, &MigrationOptions::default(), &target)
+        .await
+        .unwrap_err()
+        .to_string();
+
+    assert!(
+        error.contains("Provider 'b' from source was not found in target"),
+        "{error}"
+    );
+}
