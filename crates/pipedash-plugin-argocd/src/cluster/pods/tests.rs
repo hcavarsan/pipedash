@@ -50,7 +50,7 @@ fn deployment_pods_are_found_through_their_replica_set() {
         pod("db-1-a", Some(("ReplicaSet", "db-1"))),
     ];
 
-    let found = owned_pods(&managed, pods, &replica_sets, &[]);
+    let found = owned_pods(&managed, &pods, &replica_sets, &[]);
 
     assert_eq!(names(&found), ["api-7f-a"]);
 }
@@ -64,7 +64,7 @@ fn cron_job_pods_are_found_through_their_job() {
         pod("other-1-x", Some(("Job", "other-1"))),
     ];
 
-    let found = owned_pods(&managed, pods, &[], &jobs);
+    let found = owned_pods(&managed, &pods, &[], &jobs);
 
     assert_eq!(names(&found), ["nightly-28-x"]);
 }
@@ -78,7 +78,7 @@ fn stateful_set_and_bare_pods_are_owned_directly() {
         pod("stranger", None),
     ];
 
-    let found = owned_pods(&managed, pods, &[], &[]);
+    let found = owned_pods(&managed, &pods, &[], &[]);
 
     assert_eq!(names(&found), ["db-0", "lonely"]);
 }
@@ -93,7 +93,7 @@ fn unrelated_pods_in_the_same_namespace_are_excluded() {
         pod("same-name", Some(("Deployment", "other"))),
     ];
 
-    assert!(owned_pods(&managed, pods, &replica_sets, &[]).is_empty());
+    assert!(owned_pods(&managed, &pods, &replica_sets, &[]).is_empty());
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn resources_in_another_namespace_do_not_own_pods() {
 
     assert!(owned_pods(
         &managed,
-        vec![pod("db-0", Some(("StatefulSet", "db")))],
+        &[pod("db-0", Some(("StatefulSet", "db")))],
         &[],
         &[]
     )
