@@ -128,6 +128,7 @@ impl GitLabClient {
             .as_ref()
             .map(|gid| gid == &user.id.to_string())
             .unwrap_or(false);
+        let per_page = params.page_size.min(100);
 
         self.retry_policy
             .retry(|| async {
@@ -135,18 +136,18 @@ impl GitLabClient {
                     if is_personal_account {
                         format!(
                             "{}/users/{}/projects?per_page={}&page={}",
-                            self.api_url, user.id, params.page_size, params.page
+                            self.api_url, user.id, per_page, params.page
                         )
                     } else {
                         format!(
                             "{}/groups/{}/projects?include_subgroups=true&per_page={}&page={}",
-                            self.api_url, gid, params.page_size, params.page
+                            self.api_url, gid, per_page, params.page
                         )
                     }
                 } else {
                     format!(
                         "{}/projects?membership=true&per_page={}&page={}",
-                        self.api_url, params.page_size, params.page
+                        self.api_url, per_page, params.page
                     )
                 };
 
@@ -276,16 +277,14 @@ impl GitLabClient {
             .get("x-total")
             .and_then(|v| v.to_str().ok())
             .and_then(|s| s.parse::<usize>().ok());
+        let has_more = Self::next_page(&response).is_some();
 
         let items: Vec<Project> = decode_json(response, "GitLab API response").await?;
         let count = total_count.unwrap_or(items.len());
 
-        Ok(PaginatedResponse::new(
-            items,
-            params.page,
-            params.page_size,
-            count,
-        ))
+        let mut page = PaginatedResponse::new(items, params.page, params.page_size, count);
+        page.has_more = has_more;
+        Ok(page)
     }
 
     fn next_page(response: &reqwest::Response) -> Option<usize> {
