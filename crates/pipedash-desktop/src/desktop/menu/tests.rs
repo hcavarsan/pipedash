@@ -3,6 +3,7 @@ use pipedash_core::domain::{
         CenterNotification,
         CenterTone,
     },
+    DomainError,
     NotificationPreferences,
     PinKind,
     PipelineStatus,
@@ -294,6 +295,21 @@ fn the_status_row_follows_the_device_preferences() {
 
     assert_eq!(model(&inner, &Default::default())[1].label, "1 failing");
     assert_eq!(model(&inner, &muted)[1].label, "All quiet");
+}
+
+#[test]
+fn pins_that_failed_to_load_never_read_as_all_quiet() {
+    let mut inner = pinned_state();
+    inner.apply_menu_result(Err(DomainError::NetworkError("down".into())));
+    let prefs = NotificationPreferences::default();
+
+    let rows = model(&inner, &prefs);
+
+    assert!(rows.iter().all(|row| row.key != "status"));
+    assert_eq!(
+        rows[1].label,
+        "Couldn't load pinned pipelines. Retry in General settings."
+    );
 }
 
 #[test]
