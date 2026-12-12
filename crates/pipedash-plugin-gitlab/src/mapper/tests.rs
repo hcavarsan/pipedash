@@ -105,6 +105,43 @@ fn a_canceling_pipeline_still_counts_as_running() {
 }
 
 #[test]
+fn only_a_pipeline_waiting_on_a_manual_or_scheduled_job_is_on_hold() {
+    let cases = [
+        ("created", PipelineStatus::Pending, false),
+        ("waiting_for_resource", PipelineStatus::Pending, false),
+        ("preparing", PipelineStatus::Pending, false),
+        ("pending", PipelineStatus::Pending, false),
+        ("running", PipelineStatus::Running, false),
+        ("canceling", PipelineStatus::Running, false),
+        ("success", PipelineStatus::Success, false),
+        ("failed", PipelineStatus::Failed, false),
+        ("canceled", PipelineStatus::Cancelled, false),
+        ("skipped", PipelineStatus::Skipped, false),
+        ("manual", PipelineStatus::Pending, true),
+        ("scheduled", PipelineStatus::Pending, true),
+    ];
+    for (word, status, on_hold) in cases {
+        let pipeline: types::Pipeline = serde_json::from_str(&format!(
+            r#"{{"id":8,"status":"{word}","ref":"main","sha":"abc","web_url":"https://gitlab.example/p/-/pipelines/8","created_at":"2026-10-29T10:00:00Z","updated_at":"2026-10-29T10:05:00Z","started_at":"2026-10-29T10:00:05Z","finished_at":null,"duration":null,"user":null}}"#
+        ))
+        .unwrap();
+
+        let run = map_pipeline_run(&pipeline, 1, None);
+
+        assert_eq!(run.status, status, "{word}");
+        assert_eq!(
+            pipedash_plugin_api::plugin::defaults::is_on_hold(&run.metadata),
+            on_hold,
+            "{word}"
+        );
+        assert!(
+            !pipedash_plugin_api::plugin::defaults::awaits_review(&run.metadata),
+            "{word}"
+        );
+    }
+}
+
+#[test]
 fn stage_status_summarizes_its_jobs() {
     let cases = [
         (vec!["success", "failed", "running"], PipelineStatus::Failed),

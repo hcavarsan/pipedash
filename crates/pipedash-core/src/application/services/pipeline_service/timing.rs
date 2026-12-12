@@ -2,7 +2,10 @@ use chrono::{
     DateTime,
     Utc,
 };
-use pipedash_plugin_api::plugin::defaults::awaits_review;
+use pipedash_plugin_api::plugin::defaults::{
+    awaits_review,
+    is_on_hold,
+};
 
 use crate::domain::{
     PipelineRun,
@@ -11,7 +14,9 @@ use crate::domain::{
 };
 
 pub(crate) fn waits_in_queue(run: &PipelineRun) -> bool {
-    run.status == PipelineStatus::Pending && !awaits_review(&run.metadata)
+    run.status == PipelineStatus::Pending
+        && !awaits_review(&run.metadata)
+        && !is_on_hold(&run.metadata)
 }
 
 pub(crate) fn run_pace(
