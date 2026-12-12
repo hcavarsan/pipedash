@@ -39,11 +39,11 @@ after(async () => {
   await GlobalRegistrator.unregister()
 })
 
-const ui = () => (
+const ui = (mobileShell = false) => (
   <MantineProvider>
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <ConnectServerForm mobileShell={false} link="" alerts={false} />
+        <ConnectServerForm mobileShell={mobileShell} link="" alerts={false} />
       </MemoryRouter>
     </QueryClientProvider>
   </MantineProvider>
@@ -81,6 +81,28 @@ test('a valid address with a missing code focuses the code field', async () => {
   assert.ok(await view().findByText('Enter the 8-character code.'))
   await waitFor(async () => assert.equal(document.activeElement, await codeField()))
   assert.equal(pairs.length, 0)
+})
+
+test('next on the address field moves to the pairing code on a phone', async () => {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'userAgent')
+  Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'iPhone' })
+  try {
+    const user = userEvent.setup({ document })
+    render(ui(true))
+    await user.type(await addressField(), 'https://pipedash.example.com{Enter}')
+    const code = await codeField()
+
+    await waitFor(() => assert.equal(document.activeElement, code))
+    assert.notEqual(code.getAttribute('aria-invalid'), 'true')
+    assert.equal(view().queryByText('Enter the 8-character code.'), null)
+    assert.equal(pairs.length, 0)
+  } finally {
+    if (original) {
+      Object.defineProperty(navigator, 'userAgent', original)
+    } else {
+      Reflect.deleteProperty(navigator, 'userAgent')
+    }
+  }
 })
 
 test('the encryption prompt disappears when the address changes', async () => {
