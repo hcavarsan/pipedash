@@ -179,7 +179,7 @@ fn muted_failures_do_not_count_in_the_words() {
     let mut preferences = prefs();
     preferences.muted_pipelines = vec!["db".to_string()];
 
-    assert_eq!(summary(&inner, &preferences), "2 failing");
+    assert_eq!(summary(&inner, &preferences).as_deref(), Some("2 failing"));
 }
 
 #[test]
@@ -245,14 +245,14 @@ fn words_name_the_host_failures_watch_and_unread_count() {
     inner.history.push(notice("a", CenterTone::Warning, false));
     inner.history.push(notice("b", CenterTone::Success, false));
     assert_eq!(
-        summary(&inner, &prefs),
-        "2 failing · watching api #42 · 2 unread"
+        summary(&inner, &prefs).as_deref(),
+        Some("2 failing · watching api #42 · 2 unread")
     );
     assert_eq!(title(&inner), Some("2".to_string()));
 
     let quiet = state(Vec::new());
     assert_eq!(tooltip(&quiet, &prefs), "Pipedash");
-    assert_eq!(summary(&quiet, &prefs), "All quiet");
+    assert_eq!(summary(&quiet, &prefs).as_deref(), Some("All quiet"));
 
     let mut offline = state(Vec::new());
     offline.vault_ready = false;

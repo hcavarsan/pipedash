@@ -141,11 +141,9 @@ pub(super) fn model(inner: &Inner, prefs: &NotificationPreferences) -> Vec<Row> 
         rows.push(Row::item("quit", "Quit Pipedash", Some(Command::Quit)));
         return rows;
     }
-    rows.push(Row::item(
-        "status",
-        &context(&tray::summary(inner, prefs)),
-        None,
-    ));
+    if let Some(summary) = tray::summary(inner, prefs) {
+        rows.push(Row::item("status", &context(&summary), None));
+    }
     if let Some(error) = inner.data_error.as_ref().or(inner.refresh_message.as_ref()) {
         rows.push(Row::item("error", error, None));
         rows.push(Row::link(

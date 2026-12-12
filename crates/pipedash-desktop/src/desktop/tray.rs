@@ -144,12 +144,12 @@ fn parts(inner: &Inner, prefs: &NotificationPreferences) -> Vec<String> {
     parts
 }
 
-pub(super) fn summary(inner: &Inner, prefs: &NotificationPreferences) -> String {
+pub(super) fn summary(inner: &Inner, prefs: &NotificationPreferences) -> Option<String> {
     let parts = parts(inner, prefs);
-    if parts.is_empty() {
-        "All quiet".to_string()
+    if !parts.is_empty() {
+        Some(parts.join(" · "))
     } else {
-        parts.join(" · ")
+        inner.snapshot.as_ref().map(|_| "All quiet".to_string())
     }
 }
 
