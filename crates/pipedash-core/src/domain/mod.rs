@@ -197,5 +197,7 @@ pub use run_logs::{
     RunLogDocument,
     RunLogGroup,
     RunLogNode,
+    RunLogSearch,
+    RunLogSearchJob,
     RunLogTree,
 };

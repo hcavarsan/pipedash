@@ -40,6 +40,7 @@ use crate::domain::{
     LogSearchQuery,
     PipelineStatus,
     RunLogDocument,
+    RunLogSearch,
 };
 use crate::event::CoreEvent;
 use crate::infrastructure::run_logs::testing as logs;
@@ -760,6 +761,82 @@ async fn shutdown_stops_queued_ingests_searches_and_blocked_exports() {
     assert!(svc.admit(|_| {}).is_err());
     let items: Vec<io::Result<Bytes>> = stream.collect().await;
     assert!(items.last().is_some_and(|item| item.is_err()));
+}
+
+#[tokio::test]
+async fn searching_a_run_counts_matches_per_job_and_reads_logs_not_cached_yet() {
+    let nodes = vec![
+        job("1", PipelineStatus::Success, LogAvailability::Ready),
+        step("1:1", "1"),
+        job("2", PipelineStatus::Success, LogAvailability::Ready),
+        job("3", PipelineStatus::Success, LogAvailability::Ready),
+        job("4", PipelineStatus::Running, LogAvailability::Pending),
+    ];
+    let f = Fixture::with_logs(nodes, &["build ok\ndeploy failed\n"], |stub| stub).await;
+    f.ready_meta("1").await;
+    f.stub.replace_log("all good\n");
+    f.ready_meta("2").await;
+    f.stub.replace_log("failed once\nfailed twice\n");
+    let query = LogSearchQuery {
+        text: "FAILED".into(),
+        regex: false,
+        case_sensitive: false,
+    };
+    let job_totals = |search: &RunLogSearch| {
+        search
+            .jobs
+            .iter()
+            .map(|job| (job.node_id.clone(), job.name.clone(), job.total))
+            .collect::<Vec<_>>()
+    };
+
+    let first = f
+        .svc()
+        .search_run(&f.pipeline_id, RUN, "all", &query)
+        .await
+        .unwrap();
+    assert_eq!(job_totals(&first), [("1".into(), "node 1".into(), 1)]);
+    assert_eq!((first.loading, first.unavailable), (1, 0));
+
+    f.ready(3).await;
+    let second = f
+        .svc()
+        .search_run(&f.pipeline_id, RUN, "all", &query)
+        .await
+        .unwrap();
+    assert_eq!(
+        job_totals(&second),
+        [
+            ("1".into(), "node 1".into(), 1),
+            ("3".into(), "node 3".into(), 2)
+        ]
+    );
+    assert_eq!((second.loading, second.unavailable), (0, 0));
+    assert_eq!(f.stub.log_read_count(), 3);
+}
+
+#[tokio::test]
+async fn searching_a_run_rejects_a_bad_pattern_and_skips_an_empty_one() {
+    let f = Fixture::new(|stub| stub).await;
+    let search = |text: &str, regex: bool| LogSearchQuery {
+        text: text.into(),
+        regex,
+        case_sensitive: false,
+    };
+
+    let empty = f
+        .svc()
+        .search_run(&f.pipeline_id, RUN, "all", &search("", false))
+        .await
+        .unwrap();
+    assert_eq!(empty, RunLogSearch::default());
+    assert_eq!(f.stub.log_read_count(), 0);
+    assert!(matches!(
+        f.svc()
+            .search_run(&f.pipeline_id, RUN, "all", &search("(", true))
+            .await,
+        Err(DomainError::InvalidConfig(_))
+    ));
 }
 
 #[tokio::test]

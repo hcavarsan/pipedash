@@ -99,6 +99,8 @@ export const queryKeys = {
       [...queryKeys.runLogs.all, 'doc', pipelineId, runNumber, nodeId] as const,
     search: (pipelineId: string, runNumber: number, nodeId: string, revision: number, query: LogSearchQuery) =>
       [...queryKeys.runLogs.all, 'search', pipelineId, runNumber, nodeId, revision, query] as const,
+    runSearch: (pipelineId: string, runNumber: number, query: LogSearchQuery) =>
+      [...queryKeys.runLogs.all, 'runSearch', pipelineId, runNumber, query] as const,
   },
 
   workflows: {

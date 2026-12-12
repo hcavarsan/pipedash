@@ -28,6 +28,7 @@ use pipedash_core::domain::{
     LogSearchQuery,
     LogSearchResult,
     RunLogDocument,
+    RunLogSearch,
     RunLogTree,
 };
 use serde::{
@@ -57,6 +58,11 @@ struct SearchParams {
 }
 
 #[derive(Debug, Deserialize)]
+struct RunSearchParams {
+    session: String,
+}
+
+#[derive(Debug, Deserialize)]
 struct TicketRequest {
     revision: i64,
     file_name: String,
@@ -79,6 +85,7 @@ pub fn router() -> Router<AppState> {
             "/{id}/runs/{run_number}/logs/{node_id}/search",
             post(search_run_log),
         )
+        .route("/{id}/runs/{run_number}/log-search", post(search_run_logs))
         .route(
             "/{id}/runs/{run_number}/logs/{node_id}/download-ticket",
             post(issue_download_ticket),
@@ -135,6 +142,18 @@ async fn search_run_log(
                 &params.session,
                 &query,
             )
+            .await?,
+    ))
+}
+
+async fn search_run_logs(
+    State(state): State<AppState>, Path((pipeline_id, run_number)): Path<(String, i64)>,
+    Query(params): Query<RunSearchParams>, Json(query): Json<LogSearchQuery>,
+) -> ApiResult<Json<RunLogSearch>> {
+    let service = state.log_service().await?;
+    Ok(Json(
+        service
+            .search_run(&pipeline_id, run_number, &params.session, &query)
             .await?,
     ))
 }
