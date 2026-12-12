@@ -143,8 +143,6 @@ pub(super) fn refresh_message(results: &[RefreshResult]) -> Option<String> {
     let any = |state: RefreshState| results.iter().any(|result| result.state == state);
     if any(RefreshState::Failed) {
         Some(REFRESH_FAILED.to_string())
-    } else if any(RefreshState::Pending) {
-        Some("Refresh still in progress".to_string())
     } else if any(RefreshState::NotFound) {
         Some("Provider no longer available".to_string())
     } else {
