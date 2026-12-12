@@ -376,6 +376,80 @@ async fn refresh_marks_a_pipeline_whose_run_waits_in_the_queue_past_the_limit() 
 }
 
 #[tokio::test]
+async fn refresh_marks_a_pipeline_whose_run_awaits_a_deployment_review() {
+    let h = Harness::new().await;
+    let (provider_id, _) = h.add_stub(StubProvider::new).await;
+    let id = format!("stub__{provider_id}__deploy");
+    let waiting: Pipeline = serde_json::from_value(json!({
+        "id": id, "provider_id": provider_id, "provider_type": "stub",
+        "name": "deploy", "status": "pending", "repository": "deploy",
+        "last_run": Utc::now(), "last_updated": Utc::now()
+    }))
+    .unwrap();
+    h.repository
+        .update_pipelines_cache(provider_id, &[waiting])
+        .await
+        .unwrap();
+    let mut review = run(2, "pending", 2, None);
+    review.pipeline_id = id.clone();
+    review
+        .metadata
+        .insert("awaiting_review".into(), json!(true));
+    h.repository
+        .cache_run_history(&id, std::slice::from_ref(&review))
+        .await
+        .unwrap();
+    h.pipeline_service
+        .update_overdue_pipelines(provider_id)
+        .await;
+    let cached = h
+        .pipeline_service
+        .get_cached_pipelines(Some(provider_id))
+        .await
+        .unwrap();
+
+    assert_eq!(cached[0].awaiting_review_run.as_deref(), Some("2"));
+    assert_eq!(cached[0].stuck_queue_run, None);
+    assert_eq!(cached[0].overdue_run, None);
+}
+
+#[tokio::test]
+async fn a_pending_pipeline_flipping_to_awaiting_review_invalidates_its_run_cache() {
+    let h = Harness::new().await;
+    let (id, stub) = h.add_stub(StubProvider::new).await;
+    let web = format!("stub__{id}__web");
+    let mut waiting = pipeline(id, "web", PipelineStatus::Pending);
+    waiting.last_run = Some(Utc::now());
+
+    stub.set_pipelines(vec![waiting.clone()]);
+    h.fetch_directly(id).await;
+    stub.set_pipelines(vec![waiting.clone()]);
+    h.fetch_directly(id).await;
+    let unchanged = h.bus.count("pipeline-status-changed");
+
+    waiting
+        .metadata
+        .insert("awaiting_review".into(), json!(true));
+    stub.set_pipelines(vec![waiting]);
+    h.fetch_directly(id).await;
+
+    let changed: Vec<String> = h
+        .bus
+        .events()
+        .iter()
+        .filter_map(|event| match event {
+            CoreEvent::PipelineStatusChanged { pipeline_ids } => {
+                pipeline_ids.clone().into_iter().next()
+            }
+            _ => None,
+        })
+        .collect();
+
+    assert_eq!(h.bus.count("pipeline-status-changed"), unchanged + 1);
+    assert_eq!(changed.last(), Some(&web));
+}
+
+#[tokio::test]
 async fn refresh_flags_a_running_pipeline_far_past_its_usual_duration() {
     let h = Harness::new().await;
     let repository = &h.repository;

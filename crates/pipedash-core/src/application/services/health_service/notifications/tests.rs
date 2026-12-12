@@ -673,6 +673,47 @@ async fn a_scan_flags_a_run_stuck_in_the_queue_once() {
         ["api is waiting in the queue too long · acme/app"]
     );
     assert_eq!(found[0].kind, AlertKind::StuckQueue);
+    assert!(found
+        .iter()
+        .all(|notice| notice.kind != AlertKind::AwaitingReview));
+    assert!(rig.scan(&[1]).await.is_empty());
+}
+
+fn review_run(pipeline_id: &str, minutes: i64) -> PipelineRun {
+    let mut run = queued_run(pipeline_id, minutes);
+    run.metadata
+        .insert("awaiting_review".to_owned(), json!(true));
+    run
+}
+
+#[tokio::test]
+async fn a_scan_flags_a_run_waiting_for_deployment_review_once() {
+    let mut rig = Rig::new();
+    let id = "stub__1__api";
+    let stub = rig.stub(1, |stub| stub.with_runs(vec![review_run(id, 20)]));
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Success, 1)]);
+    assert!(rig.scan(&[1]).await.is_empty());
+
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 2)]);
+    let found = rig.scan(&[1]).await;
+
+    assert_eq!(
+        titles(&found),
+        ["api is waiting for deployment review · acme/app"]
+    );
+    assert_eq!(found[0].kind, AlertKind::AwaitingReview);
+    assert_eq!(found[0].key, "pipeline:stub__1__api");
+    assert!(rig.scan(&[1]).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_pipeline_already_waiting_for_review_at_the_first_scan_stays_silent() {
+    let mut rig = Rig::new();
+    let id = "stub__1__api";
+    let stub = rig.stub(1, |stub| stub.with_runs(vec![review_run(id, 20)]));
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 2)]);
+
+    assert!(rig.scan(&[1]).await.is_empty());
     assert!(rig.scan(&[1]).await.is_empty());
 }
 
@@ -1328,4 +1369,40 @@ fn a_run_stuck_in_the_queue_notifies_once_per_run() {
         "api is waiting in the queue too long · acme/app"
     );
     assert!(again.is_empty());
+}
+
+#[test]
+fn a_run_waiting_for_deployment_review_notifies_once_per_run() {
+    let mut state = NotificationState::default();
+    state.seed(&[run(1, "api", PipelineStatus::Success, 1)], &[summary(1)]);
+    let waiting = |review: Option<&str>| {
+        let mut pipeline = run(1, "api", PipelineStatus::Pending, 2);
+        pipeline.awaiting_review_run = review.map(str::to_owned);
+        pipeline
+    };
+
+    let pending = state.observe_event(&updated(1, vec![waiting(None)]));
+    let first = state.observe_event(&updated(1, vec![waiting(Some("run-7"))]));
+    let repeated = state.observe_event(&updated(1, vec![waiting(Some("run-7"))]));
+    let transient = state.observe_event(&updated(1, vec![waiting(None)]));
+    let restored = state.observe_event(&updated(1, vec![waiting(Some("run-7"))]));
+    let next = state.observe_event(&updated(1, vec![waiting(Some("run-8"))]));
+
+    assert!(pending.is_empty());
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].kind, AlertKind::AwaitingReview);
+    assert_eq!(first[0].body, BODY);
+    assert_eq!(
+        first[0].title,
+        "api is waiting for deployment review · acme/app"
+    );
+    assert!(repeated.is_empty());
+    assert!(transient.is_empty());
+    assert!(restored.is_empty());
+    assert_eq!(next.len(), 1);
+    assert_eq!(next[0].kind, AlertKind::AwaitingReview);
+    assert_eq!(
+        next[0].title,
+        "api is waiting for deployment review · acme/app"
+    );
 }

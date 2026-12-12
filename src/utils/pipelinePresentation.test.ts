@@ -22,6 +22,16 @@ test('pipeline label prefers overdue over the resource state label', () => {
   assert.equal(getPipelineStatusLabel({}), undefined)
 })
 
+test('a pipeline waiting for deployment review is labeled before quieter states', () => {
+  assert.equal(getPipelineStatusLabel({ awaiting_review_run: 'run-3' }), 'Waiting for review')
+  assert.equal(
+    getPipelineStatusLabel({ awaiting_review_run: 'run-3', resource_state: { label: 'Synced' } }),
+    'Waiting for review'
+  )
+  assert.equal(getPipelineStatusLabel({ awaiting_review_run: 'run-3' }, true), 'Waiting for review')
+  assert.equal(getPipelineStatusLabel({ stuck_queue_run: 'run-2', awaiting_review_run: 'run-3' }), 'Stuck in queue')
+})
+
 test('a quiet pipeline is called out only when its missed-run alert is on', () => {
   const quiet = { id: 'p', cadence: { usual_gap_seconds: 86_400, quiet: true } }
   const onTime = { id: 'p', cadence: { usual_gap_seconds: 86_400, quiet: false } }

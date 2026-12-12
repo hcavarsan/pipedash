@@ -10,7 +10,10 @@ use pipedash_plugin_api::{
 };
 use tokio::sync::Semaphore;
 
-use super::timing::waits_in_queue;
+use super::timing::{
+    waits_for_review,
+    waits_in_queue,
+};
 use super::{
     PipelineService,
     RunTiming,
@@ -60,6 +63,7 @@ impl PipelineService {
             pipeline.overdue_run = running.and_then(|t| t.overdue.clone());
             pipeline.typical_duration_seconds = running.and_then(|t| t.typical);
             pipeline.stuck_queue_run = queued.and_then(|t| t.stuck.clone());
+            pipeline.awaiting_review_run = queued.and_then(|t| t.review.clone());
             pipeline.cadence = self.cadence_of(pipeline, now);
         }
 
@@ -101,8 +105,9 @@ impl PipelineService {
                     typical: typical_duration(&runs),
                     overdue: overdue_run(&runs, now),
                     stuck: stuck_queue_run(&runs, now, queue_limit),
+                    review: awaiting_review_run(&runs),
                 };
-                (timing.typical.is_some() || timing.stuck.is_some())
+                (timing.typical.is_some() || timing.stuck.is_some() || timing.review.is_some())
                     .then(|| (pipeline.id.clone(), timing))
             }
         });
@@ -249,6 +254,12 @@ pub(crate) fn stuck_queue_run(
 ) -> Option<String> {
     runs.iter()
         .find(|run| waits_in_queue(run) && (now - run.started_at).num_seconds() > limit_seconds)
+        .map(|run| run.id.clone())
+}
+
+pub(crate) fn awaiting_review_run(runs: &[PipelineRun]) -> Option<String> {
+    runs.iter()
+        .find(|run| waits_for_review(run))
         .map(|run| run.id.clone())
 }
 

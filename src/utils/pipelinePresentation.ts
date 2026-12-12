@@ -19,7 +19,7 @@ export const quietDetail = (pipeline: Pick<Pipeline, 'last_run' | 'cadence'>): s
     : undefined
 
 const statusNote = (
-  pipeline: Pick<Pipeline, 'overdue_run' | 'stuck_queue_run'>,
+  pipeline: Pick<Pipeline, 'overdue_run' | 'stuck_queue_run' | 'awaiting_review_run'>,
   quiet: boolean
 ): string | undefined => {
   if (pipeline.overdue_run) {
@@ -30,11 +30,15 @@ const statusNote = (
     return 'Stuck in queue'
   }
 
+  if (pipeline.awaiting_review_run) {
+    return 'Waiting for review'
+  }
+
   return quiet ? 'Stopped running' : undefined
 }
 
 export const getPipelineStatusLabel = (
-  pipeline: Pick<Pipeline, 'overdue_run' | 'stuck_queue_run' | 'resource_state'>,
+  pipeline: Pick<Pipeline, 'overdue_run' | 'stuck_queue_run' | 'awaiting_review_run' | 'resource_state'>,
   quiet = false
 ): string | undefined => statusNote(pipeline, quiet) ?? pipeline.resource_state?.label
 
