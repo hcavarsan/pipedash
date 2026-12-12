@@ -2711,3 +2711,43 @@ async fn switching_a_tokenless_provider_to_sign_in_keeps_the_new_session() {
         Some("new@example.com")
     );
 }
+
+async fn assert_load_error_shown(h: &Harness, id: i64) {
+    let summary = h
+        .provider_service
+        .list_providers()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|provider| provider.id == id)
+        .unwrap();
+    assert!(matches!(summary.last_fetch_status, FetchStatus::Error));
+    assert!(summary
+        .last_fetch_error
+        .is_some_and(|error| error.contains("missing field")));
+    assert_eq!(h.bus.count("providers-changed"), 1);
+}
+
+#[tokio::test]
+async fn a_provider_that_fails_to_load_at_startup_shows_the_error() {
+    let h = Harness::new().await;
+    let (id, _) = h.add_stub(StubProvider::new).await;
+    h.stubs
+        .fail_next_build(DomainError::InvalidConfig("missing field".into()));
+
+    h.provider_service.load_all_providers().await.unwrap();
+
+    assert_load_error_shown(&h, id).await;
+}
+
+#[tokio::test]
+async fn a_provider_that_fails_to_load_later_shows_the_error() {
+    let h = Harness::new().await;
+    let (id, _) = h.add_stub(StubProvider::new).await;
+    h.stubs
+        .fail_next_build(DomainError::InvalidConfig("missing field".into()));
+
+    h.provider_service.load_missing_providers().await;
+
+    assert_load_error_shown(&h, id).await;
+}
