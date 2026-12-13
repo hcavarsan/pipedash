@@ -260,10 +260,9 @@ impl ProviderService {
                 search.as_deref(),
                 &params,
             )),
-            Err(Miss::Unsupported(plugin)) => plugin
-                .fetch_available_pipelines_filtered(org, search, Some(params))
-                .await
-                .map_err(PluginAdapter::map_error),
+            Err(Miss::Unsupported(plugin)) => {
+                preview::first_page_with_items(plugin.as_ref(), org, search, params).await
+            }
             Err(Miss::Failed(e)) => Err(e),
         }
     }
@@ -384,6 +383,8 @@ async fn paged_matching_ids(
     }
     Ok(ids)
 }
+
+mod preview;
 
 #[cfg(test)]
 mod tests;

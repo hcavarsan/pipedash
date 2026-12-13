@@ -287,6 +287,41 @@ async fn previews_normalize_the_requested_page() {
     );
 }
 
+#[tokio::test]
+async fn previews_skip_plugin_pages_where_nothing_matches_the_search() {
+    let h = crate::application::test_support::Harness::new().await;
+    let preview = |search: &str, page| {
+        let service = Arc::clone(&h.provider_service);
+        let search = search.to_string();
+        async move {
+            service
+                .preview_pipelines(
+                    "stub",
+                    HashMap::new(),
+                    Some(crate::application::test_support::plugins::STUB_PAGED_ORG.to_string()),
+                    Some(search),
+                    Some(page),
+                    Some(100),
+                )
+                .await
+                .unwrap()
+        }
+    };
+
+    let found = preview("repo-150", 1).await;
+    assert_eq!(names(&found), ["repo-150"]);
+    assert_eq!(found.page, 2);
+    assert!(found.has_more);
+
+    let rest = preview("repo-150", found.page + 1).await;
+    assert!(rest.items.is_empty());
+    assert!(!rest.has_more);
+
+    let missing = preview("nothing", 1).await;
+    assert!(missing.items.is_empty());
+    assert!(!missing.has_more);
+}
+
 fn organization(id: &str) -> Organization {
     Organization {
         id: id.to_string(),

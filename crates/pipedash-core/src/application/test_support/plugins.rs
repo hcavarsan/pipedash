@@ -12,6 +12,7 @@ use pipedash_plugin_api::{
     http,
     AuthMode,
     AuthOption,
+    AvailablePipeline,
     ClientOptions,
     ConfigField,
     ConfigSchema,
@@ -55,6 +56,8 @@ pub(crate) const STUB_HTTP: &str = "stub-http";
 pub(crate) const STUB_OIDC: &str = "stub-oidc";
 pub(crate) const STUB_DRAFT: &str = "stub-draft";
 pub(crate) const STUB_RENAMED_RUN: &str = "stub-renamed-run";
+pub(crate) const STUB_PAGED_ORG: &str = "paged";
+const STUB_PAGED_PIPELINES: usize = 250;
 
 const SIGN_IN_REDIRECT: &str = "http://localhost:8085/auth/callback";
 const REFRESH_REJECTIONS: &[SignInRefreshRejection] = &[
@@ -295,6 +298,39 @@ impl Plugin for StubPlugin {
     ) -> PluginResult<PaginatedAvailablePipelines> {
         self.probe().await?;
         Ok(PaginatedResponse::empty())
+    }
+
+    async fn fetch_available_pipelines_filtered(
+        &self, org: Option<String>, search: Option<String>, params: Option<PaginationParams>,
+    ) -> PluginResult<PaginatedAvailablePipelines> {
+        self.probe().await?;
+        let params = params.unwrap_or_default();
+        if org.as_deref() != Some(STUB_PAGED_ORG) {
+            return Ok(PaginatedResponse::new(
+                Vec::new(),
+                params.page,
+                params.page_size,
+                0,
+            ));
+        }
+        let offset = (params.page - 1) * params.page_size;
+        let items = (1..=STUB_PAGED_PIPELINES)
+            .skip(offset)
+            .take(params.page_size)
+            .map(|number| format!("repo-{number:03}"))
+            .filter(|name| search.as_deref().is_none_or(|term| name.contains(term)))
+            .map(|name| AvailablePipeline {
+                id: name.clone(),
+                name,
+                description: None,
+                organization: Some(STUB_PAGED_ORG.to_string()),
+                repository: None,
+            })
+            .collect();
+        let mut response =
+            PaginatedResponse::new(items, params.page, params.page_size, STUB_PAGED_PIPELINES);
+        response.has_more = offset + params.page_size < STUB_PAGED_PIPELINES;
+        Ok(response)
     }
 
     async fn fetch_pipelines(&self) -> PluginResult<Vec<Pipeline>> {
