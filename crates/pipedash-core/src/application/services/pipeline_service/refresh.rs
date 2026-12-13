@@ -12,7 +12,6 @@ use tokio::time::{
 use super::background::InflightGuard;
 use super::{
     PipelineService,
-    RefreshFlight,
     FETCH_TIMEOUT,
     FORCE_FEEDS_MIN_AGE,
 };
@@ -143,18 +142,19 @@ impl PipelineService {
     pub async fn refresh_all(self: &Arc<Self>) -> DomainResult<Vec<RefreshResult>> {
         let flight = {
             let mut slot = self.refresh_flight.lock().await;
-            match slot.as_ref().filter(|flight| flight.peek().is_none()) {
-                Some(flight) => flight.clone(),
+            match slot.as_ref().filter(|(task, _)| !task.is_finished()) {
+                Some((_, flight)) => flight.clone(),
                 None => {
                     let service = Arc::clone(self);
                     let task = tokio::spawn(async move { service.refresh_until_shutdown().await });
-                    let flight: RefreshFlight = async move {
+                    let handle = task.abort_handle();
+                    let flight = async move {
                         task.await
                             .unwrap_or_else(|e| Err(DomainError::InternalError(e.to_string())))
                     }
                     .boxed()
                     .shared();
-                    *slot = Some(flight.clone());
+                    *slot = Some((handle, flight.clone()));
                     flight
                 }
             }
