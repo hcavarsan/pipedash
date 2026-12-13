@@ -10,21 +10,6 @@ const CLEAR_ORDER: [&str; 3] = [
 ];
 
 impl Repository {
-    pub async fn clear_provider_run_history(&self, provider_id: i64) -> DomainResult<()> {
-        let sql = format!(
-            "DELETE FROM run_history_cache WHERE pipeline_id IN (SELECT id FROM pipelines_cache WHERE provider_id = {})",
-            self.cache_pool.placeholder(1)
-        );
-        on_pool!(&self.cache_pool, p => sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(provider_id)
-            .execute(p)
-            .await
-            .map(|_| ())
-            .map_err(db_err))?;
-
-        Ok(())
-    }
-
     async fn count_rows(&self, table: &str) -> DomainResult<i64> {
         let sql = format!("SELECT COUNT(*) FROM {table}");
         on_pool!(&self.cache_pool, p => sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql))

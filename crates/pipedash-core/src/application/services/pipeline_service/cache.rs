@@ -44,7 +44,9 @@ impl PipelineService {
             .run_cache_epochs
             .entry(pipeline_id.to_string())
             .or_default() += 1;
-        let _ = self.repository.clear_cached_run_history(pipeline_id).await;
+        if let Err(error) = self.repository.clear_cached_run_history(pipeline_id).await {
+            tracing::warn!(pipeline_id, %error, "Failed to clear cached run history");
+        }
     }
 
     pub(super) fn run_cache_epoch(&self, pipeline_id: &str) -> u64 {
