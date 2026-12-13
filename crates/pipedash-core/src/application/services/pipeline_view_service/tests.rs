@@ -496,6 +496,84 @@ async fn pipeline_view_legacy_marks_resolve_by_display_name() {
 }
 
 #[tokio::test]
+async fn pipeline_view_legacy_marks_import_hidden_once_by_longest_name_and_own_type() {
+    let h = Harness::new().await;
+    let add = |name: &str, display: &str| ProviderConfig {
+        id: None,
+        name: name.into(),
+        provider_type: "stub".into(),
+        token: "token".into(),
+        config: HashMap::from([("display_name".to_string(), display.to_string())]),
+        refresh_interval: 30,
+        version: None,
+    };
+    let prod = h
+        .repository
+        .add_provider(&add("prod", "Prod"))
+        .await
+        .unwrap();
+    let prod_eu = h
+        .repository
+        .add_provider(&add("prod-eu", "Prod:EU"))
+        .await
+        .unwrap();
+    let views = service(&h);
+
+    let first = views
+        .import_legacy_marks(LegacyMarks {
+            pinned: vec![
+                "Prod:EU:stub__x".into(),
+                "Prod:EU:stub__x".into(),
+                "Prod:other__y".into(),
+            ],
+            hidden: vec!["Prod:stub__z".into()],
+        })
+        .await
+        .unwrap();
+    let again = views
+        .import_legacy_marks(LegacyMarks {
+            pinned: Vec::new(),
+            hidden: Vec::new(),
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(
+        first,
+        LegacyImportResult {
+            imported: 2,
+            skipped: 1
+        }
+    );
+    assert_eq!(
+        again,
+        LegacyImportResult {
+            imported: 0,
+            skipped: 0
+        }
+    );
+    let stored = views.views.list_views().await.unwrap();
+    let view_of = |kind: ViewKind| stored.iter().find(|v| v.kind == kind).unwrap().id;
+    let members = views.views.list_members().await.unwrap();
+    let in_view = |id: i64| -> Vec<String> {
+        members
+            .iter()
+            .filter(|m| m.view_id == id)
+            .map(|m| m.pipeline_id.clone())
+            .collect()
+    };
+    assert_eq!(
+        in_view(view_of(ViewKind::Pinned)),
+        vec![format!("stub__{prod_eu}__x")]
+    );
+    assert_eq!(
+        in_view(view_of(ViewKind::Hidden)),
+        vec![format!("stub__{prod}__z")]
+    );
+    assert_eq!(h.bus.count("pipeline-views-changed"), 1);
+}
+
+#[tokio::test]
 async fn pipeline_view_pins_validate_list_unpin_and_follow_their_targets() {
     let h = Harness::new().await;
     seed(&h).await;
