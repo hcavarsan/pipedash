@@ -12,7 +12,7 @@ runs:
   using: composite
   steps:
     - name: Install mise tools
-      uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       with:
         cache: ${{ inputs.cache }}
         cache_key_prefix: mise-all-v1
@@ -23,7 +23,7 @@ runs:
       run: mise run install
 
     - name: Install Ruby
-      uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
       with:
         ruby-version: "3.4"
         working-directory: ios
