@@ -91,7 +91,7 @@ services:
     restart: unless-stopped
 
   k3s:
-    image: rancher/k3s:v1.37.2-k3s1@sha256:21ea6e0fac4e3930c2ce8aa40ddd41a8b18cb3e9a0222c030dc005e7e88c4332
+    image: rancher/k3s:v1.37.3-k3s1@sha256:80bfd663457d6bab8f12c97a6023bd681ceca2a3e9de8279e995665a33a2b956
     hostname: k3s
     command: server --disable=traefik --disable=metrics-server --tls-san=k3s
     privileged: true
@@ -110,7 +110,7 @@ services:
     restart: unless-stopped
 
   k8s-seed:
-    image: alpine/k8s:1.37.2@sha256:7a82aeefea3d554a43a8676b137f2b88bae6c1fe11c13862b191b3a086cc28c0
+    image: alpine/k8s:1.37.3@sha256:13dc944ef9f90986517337e9145e0f25457a825ff2b5c285e06252542326e5aa
     entrypoint: ["/bin/sh", "/seed/seed.sh"]
     environment:
       KUBECONFIG: /shared/kubeconfig
@@ -140,7 +140,7 @@ services:
     restart: unless-stopped
 
   komodo:
-    image: ghcr.io/moghtech/komodo-core:2.3.4@sha256:91b2afd7b3bb2abea0ebd3046d65ec457eb1f3d505868d1d60cb0f8562490ef9
+    image: ghcr.io/moghtech/komodo-core:2.4.0@sha256:696ccc8a657c7ebb1020ef3adfd4c02e360f11bd9f58867b01adc36c6bd871aa
     init: true
     environment:
       KOMODO_DATABASE_ADDRESS: komodo-mongo:27017
@@ -173,7 +173,7 @@ services:
     restart: unless-stopped
 
   komodo-periphery:
-    image: ghcr.io/moghtech/komodo-periphery:2.3.4@sha256:fb4b52961fcce7a31e3776930e422967b6640f653de876f59f26dea243e29beb
+    image: ghcr.io/moghtech/komodo-periphery:2.4.0@sha256:f7bc1821f469c3e689411467685d210a785e6a76cc51337113dbced26a5ddef3
     init: true
     environment:
       DOCKER_HOST: tcp://komodo-docker:2375
@@ -189,7 +189,7 @@ services:
     restart: unless-stopped
 
   komodo-seed:
-    image: alpine/k8s:1.37.2@sha256:7a82aeefea3d554a43a8676b137f2b88bae6c1fe11c13862b191b3a086cc28c0
+    image: alpine/k8s:1.37.3@sha256:13dc944ef9f90986517337e9145e0f25457a825ff2b5c285e06252542326e5aa
     entrypoint: ["/bin/sh", "/seed/seed.sh"]
     environment:
       KOMODO_PASSWORD: ${DEMO_ADMIN_PASSWORD:-pipedash-admin}
@@ -272,7 +272,7 @@ services:
     restart: unless-stopped
 
   relay-egress:
-    image: nginx:1.31.9-alpine@sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7
+    image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
     entrypoint: ["nginx", "-e", "stderr", "-c", "/etc/nginx/egress.conf", "-g", "daemon off;"]
     user: "101:101"
     read_only: true
@@ -294,7 +294,7 @@ services:
     restart: unless-stopped
 
   gateway:
-    image: nginx:1.31.9-alpine@sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7
+    image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
     user: "101:101"
     read_only: true
     cap_drop: [ALL]
@@ -318,7 +318,7 @@ services:
     restart: unless-stopped
 
   tunnel:
-    image: cloudflare/cloudflared:2026.11.1@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     command: tunnel --no-autoupdate run
     profiles: [public]
     environment:
