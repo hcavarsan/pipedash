@@ -137,6 +137,8 @@ pub(crate) fn pipeline(provider_id: i64, name: &str, status: PipelineStatus) -> 
         metadata: HashMap::new(),
         overdue_run: None,
         stuck_queue_run: None,
+        awaiting_review_run: None,
+        awaiting_review_runs: None,
         typical_duration_seconds: None,
         cadence: None,
         actions: Default::default(),
@@ -351,6 +353,10 @@ impl StubProvider {
 
     pub(crate) fn set_pipelines(&self, pipelines: Vec<Pipeline>) {
         *self.pipelines.lock().unwrap() = Ok(pipelines);
+    }
+
+    pub(crate) fn set_runs(&self, runs: Vec<PipelineRun>) {
+        *self.runs.lock().unwrap() = runs;
     }
 
     pub(crate) fn fetch_count(&self) -> usize {

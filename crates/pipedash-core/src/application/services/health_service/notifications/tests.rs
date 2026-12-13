@@ -673,6 +673,47 @@ async fn a_scan_flags_a_run_stuck_in_the_queue_once() {
         ["api is waiting in the queue too long · acme/app"]
     );
     assert_eq!(found[0].kind, AlertKind::StuckQueue);
+    assert!(found
+        .iter()
+        .all(|notice| notice.kind != AlertKind::AwaitingReview));
+    assert!(rig.scan(&[1]).await.is_empty());
+}
+
+fn review_run(pipeline_id: &str, minutes: i64) -> PipelineRun {
+    let mut run = queued_run(pipeline_id, minutes);
+    run.metadata
+        .insert("awaiting_review".to_owned(), json!(true));
+    run
+}
+
+#[tokio::test]
+async fn a_scan_flags_a_run_waiting_for_deployment_review_once() {
+    let mut rig = Rig::new();
+    let id = "stub__1__api";
+    let stub = rig.stub(1, |stub| stub.with_runs(vec![review_run(id, 20)]));
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Success, 1)]);
+    assert!(rig.scan(&[1]).await.is_empty());
+
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 2)]);
+    let found = rig.scan(&[1]).await;
+
+    assert_eq!(
+        titles(&found),
+        ["api is waiting for deployment review · acme/app"]
+    );
+    assert_eq!(found[0].kind, AlertKind::AwaitingReview);
+    assert_eq!(found[0].key, "pipeline:stub__1__api");
+    assert!(rig.scan(&[1]).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_pipeline_already_waiting_for_review_at_the_first_scan_stays_silent() {
+    let mut rig = Rig::new();
+    let id = "stub__1__api";
+    let stub = rig.stub(1, |stub| stub.with_runs(vec![review_run(id, 20)]));
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 2)]);
+
+    assert!(rig.scan(&[1]).await.is_empty());
     assert!(rig.scan(&[1]).await.is_empty());
 }
 
@@ -1328,4 +1369,375 @@ fn a_run_stuck_in_the_queue_notifies_once_per_run() {
         "api is waiting in the queue too long · acme/app"
     );
     assert!(again.is_empty());
+}
+
+#[test]
+fn a_run_waiting_for_deployment_review_notifies_once_per_run() {
+    let mut state = NotificationState::default();
+    state.seed(&[run(1, "api", PipelineStatus::Success, 1)], &[summary(1)]);
+    let waiting = |review: Option<&str>| {
+        let mut pipeline = run(1, "api", PipelineStatus::Pending, 2);
+        pipeline.awaiting_review_run = review.map(str::to_owned);
+        pipeline
+    };
+
+    let pending = state.observe_event(&updated(1, vec![waiting(None)]));
+    let first = state.observe_event(&updated(1, vec![waiting(Some("run-7"))]));
+    let repeated = state.observe_event(&updated(1, vec![waiting(Some("run-7"))]));
+    let transient = state.observe_event(&updated(1, vec![waiting(None)]));
+    let restored = state.observe_event(&updated(1, vec![waiting(Some("run-7"))]));
+    let next = state.observe_event(&updated(1, vec![waiting(Some("run-8"))]));
+
+    assert!(pending.is_empty());
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].kind, AlertKind::AwaitingReview);
+    assert_eq!(first[0].body, BODY);
+    assert_eq!(
+        first[0].title,
+        "api is waiting for deployment review · acme/app"
+    );
+    assert!(repeated.is_empty());
+    assert!(transient.is_empty());
+    assert!(restored.is_empty());
+    assert_eq!(next.len(), 1);
+    assert_eq!(next[0].kind, AlertKind::AwaitingReview);
+    assert_eq!(
+        next[0].title,
+        "api is waiting for deployment review · acme/app"
+    );
+}
+
+fn review_run_numbered(pipeline_id: &str, number: i64, minutes: i64) -> PipelineRun {
+    let mut entry = review_run(pipeline_id, minutes);
+    entry.id = format!("{pipeline_id}__{number}");
+    entry.run_number = number;
+    entry
+}
+
+fn queued_run_numbered(pipeline_id: &str, number: i64, minutes: i64) -> PipelineRun {
+    let mut entry = queued_run(pipeline_id, minutes);
+    entry.id = format!("{pipeline_id}__{number}");
+    entry.run_number = number;
+    entry
+}
+
+fn running_run_numbered(pipeline_id: &str, number: i64, hours: i64) -> PipelineRun {
+    let mut entry = running_run(pipeline_id, hours);
+    entry.id = format!("{pipeline_id}__{number}");
+    entry.run_number = number;
+    entry
+}
+
+fn pending_with_reviews(minute: i64, runs: Option<&[&str]>) -> Pipeline {
+    let mut pipeline = run(1, "api", PipelineStatus::Pending, minute);
+    pipeline.awaiting_review_run = runs
+        .and_then(|list| list.first().copied())
+        .map(str::to_owned);
+    pipeline.awaiting_review_runs =
+        runs.map(|list| list.iter().map(|id| (*id).to_owned()).collect());
+    pipeline
+}
+
+#[test]
+fn startup_none_then_first_authoritative_review_stays_silent_until_a_new_wait() {
+    for seeded in [true, false] {
+        let mut state = NotificationState::default();
+        if seeded {
+            state.seed(&[pending_with_reviews(1, None)], &[summary(1)]);
+        } else {
+            assert!(state
+                .observe_event(&updated(1, vec![pending_with_reviews(1, None)]))
+                .is_empty());
+        }
+
+        assert!(state
+            .observe_event(&updated(1, vec![pending_with_reviews(1, None)]))
+            .is_empty());
+        assert!(state
+            .observe_event(&updated(
+                1,
+                vec![pending_with_reviews(1, Some(&["run-b", "run-a"]))],
+            ))
+            .is_empty());
+
+        state = reload(&state);
+
+        assert!(state
+            .observe_event(&updated(1, vec![pending_with_reviews(1, Some(&["run-a"]))]))
+            .is_empty());
+        assert!(state
+            .observe_event(&updated(
+                1,
+                vec![pending_with_reviews(1, Some(&["run-b", "run-a"]))],
+            ))
+            .is_empty());
+        assert!(state
+            .observe_event(&updated(1, vec![pending_with_reviews(1, Some(&[]))]))
+            .is_empty());
+        assert!(state
+            .observe_event(&updated(1, vec![pending_with_reviews(1, Some(&["run-a"]))]))
+            .is_empty());
+
+        let alert = state.observe_event(&updated(
+            1,
+            vec![pending_with_reviews(2, Some(&["run-c", "run-a"]))],
+        ));
+        assert_eq!(kinds_of(&alert), [AlertKind::AwaitingReview]);
+    }
+}
+
+#[test]
+fn startup_none_then_authoritative_empty_baseline_preserves_alert_for_new_wait() {
+    let mut state = NotificationState::default();
+    state.seed(&[pending_with_reviews(1, None)], &[summary(1)]);
+
+    assert!(state
+        .observe_event(&updated(1, vec![pending_with_reviews(1, None)]))
+        .is_empty());
+    assert!(state
+        .observe_event(&updated(1, vec![pending_with_reviews(1, Some(&[]))]))
+        .is_empty());
+
+    state = reload(&state);
+    assert_eq!(
+        state.pipelines[&1]["stub__1__api"].reviews,
+        Some(Vec::new())
+    );
+
+    let alert = state.observe_event(&updated(1, vec![pending_with_reviews(1, Some(&["run-1"]))]));
+    assert_eq!(kinds_of(&alert), [AlertKind::AwaitingReview]);
+
+    let mut never_run_state = NotificationState::default();
+    let never_run = pipeline(1, "api", PipelineStatus::Pending);
+    never_run_state.seed(&[never_run], &[summary(1)]);
+    let first_run_wait =
+        never_run_state.observe_event(&updated(1, vec![pending_with_reviews(1, Some(&["run-1"]))]));
+    assert_eq!(kinds_of(&first_run_wait), [AlertKind::AwaitingReview]);
+}
+
+#[test]
+fn overlapping_review_waits_in_polling_path_never_realert_same_run_id() {
+    let mut state = NotificationState::default();
+    state.seed(&[run(1, "api", PipelineStatus::Success, 1)], &[summary(1)]);
+
+    let alert_a = state.observe_event(&updated(1, vec![pending_with_reviews(2, Some(&["run-a"]))]));
+    let alert_b = state.observe_event(&updated(
+        1,
+        vec![pending_with_reviews(3, Some(&["run-b", "run-a"]))],
+    ));
+    let b_resumed =
+        state.observe_event(&updated(1, vec![pending_with_reviews(3, Some(&["run-a"]))]));
+    let transient = state.observe_event(&updated(1, vec![pending_with_reviews(3, None)]));
+    let still_a = state.observe_event(&updated(1, vec![pending_with_reviews(3, Some(&["run-a"]))]));
+    let b_waits_again = state.observe_event(&updated(
+        1,
+        vec![pending_with_reviews(3, Some(&["run-b", "run-a"]))],
+    ));
+    let all_done = state.observe_event(&updated(1, vec![pending_with_reviews(4, Some(&[]))]));
+    let a_reappears =
+        state.observe_event(&updated(1, vec![pending_with_reviews(5, Some(&["run-a"]))]));
+    state = reload(&state);
+    let b_after_reload =
+        state.observe_event(&updated(1, vec![pending_with_reviews(5, Some(&["run-b"]))]));
+    let c_new_wait =
+        state.observe_event(&updated(1, vec![pending_with_reviews(6, Some(&["run-c"]))]));
+
+    assert_eq!(kinds_of(&alert_a), [AlertKind::AwaitingReview]);
+    assert_eq!(kinds_of(&alert_b), [AlertKind::AwaitingReview]);
+    assert!(b_resumed.is_empty());
+    assert!(transient.is_empty());
+    assert!(still_a.is_empty());
+    assert!(b_waits_again.is_empty());
+    assert!(all_done.is_empty());
+    assert!(a_reappears.is_empty());
+    assert!(b_after_reload.is_empty());
+    assert_eq!(kinds_of(&c_new_wait), [AlertKind::AwaitingReview]);
+}
+
+#[tokio::test]
+async fn overlapping_review_waits_in_scan_path_never_realert_same_run_id() {
+    let mut rig = Rig::new();
+    let id = "stub__1__api";
+    let stub = rig.stub(1, |stub| stub);
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Success, 1)]);
+    assert!(rig.scan(&[1]).await.is_empty());
+
+    let wait_a = review_run_numbered(id, 10, 5);
+    let wait_b = review_run_numbered(id, 11, 2);
+    let queued_b = queued_run_numbered(id, 11, 2);
+    let running_b = running_run_numbered(id, 11, 0);
+    let wait_c = review_run_numbered(id, 12, 1);
+
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 2)]);
+    stub.set_runs(vec![wait_a.clone()]);
+    let alert_a = rig.scan(&[1]).await;
+    assert_eq!(kinds_of(&alert_a), [AlertKind::AwaitingReview]);
+
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 3)]);
+    stub.set_runs(vec![wait_b.clone(), wait_a.clone()]);
+    let alert_b = rig.scan(&[1]).await;
+    assert_eq!(kinds_of(&alert_b), [AlertKind::AwaitingReview]);
+
+    stub.set_runs(vec![queued_b, wait_a.clone()]);
+    assert!(rig.scan(&[1]).await.is_empty());
+
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Running, 3)]);
+    stub.set_runs(vec![running_b.clone(), wait_a.clone()]);
+    assert!(rig.scan(&[1]).await.is_empty());
+
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 3)]);
+    stub.set_runs(vec![wait_b.clone(), wait_a.clone()]);
+    assert!(rig.scan(&[1]).await.is_empty());
+
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Running, 3)]);
+    stub.set_runs(vec![running_b, stub_run(id, 10, 60)]);
+    assert!(rig.scan(&[1]).await.is_empty());
+    assert_eq!(
+        rig.state.pipelines[&1][id].reviews,
+        Some(vec![wait_a.id.clone(), wait_b.id.clone()])
+    );
+
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 3)]);
+    stub.set_runs(vec![wait_a]);
+    assert!(rig.scan(&[1]).await.is_empty());
+
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 4)]);
+    stub.set_runs(vec![wait_c]);
+    let alert_c = rig.scan(&[1]).await;
+    assert_eq!(kinds_of(&alert_c), [AlertKind::AwaitingReview]);
+}
+
+#[tokio::test]
+async fn startup_review_baseline_in_scan_path_survives_empty_results_until_new_run() {
+    let mut rig = Rig::new();
+    let id = "stub__1__api";
+    let wait_a = review_run_numbered(id, 10, 5);
+    let wait_b = review_run_numbered(id, 11, 1);
+    let stub = rig.stub(1, |stub| stub.with_runs(vec![wait_a.clone()]));
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 2)]);
+
+    assert!(rig.scan(&[1]).await.is_empty());
+
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Running, 2)]);
+    stub.set_runs(vec![running_run_numbered(id, 10, 0)]);
+    assert!(rig.scan(&[1]).await.is_empty());
+
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 2)]);
+    stub.set_runs(vec![wait_a]);
+    assert!(rig.scan(&[1]).await.is_empty());
+
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 3)]);
+    stub.set_runs(vec![wait_b]);
+    let alert_b = rig.scan(&[1]).await;
+    assert_eq!(kinds_of(&alert_b), [AlertKind::AwaitingReview]);
+}
+
+#[test]
+fn review_wait_state_is_bounded_with_stable_eviction_per_pipeline() {
+    let limit = crate::application::services::pipeline_service::OVERDUE_RECENT_RUNS;
+    let mut state = NotificationState::default();
+    state.seed(&[run(1, "api", PipelineStatus::Success, 1)], &[summary(1)]);
+
+    let many: Vec<String> = (0..limit + 10).map(|n| format!("run-{n}")).collect();
+    let mut pipeline = run(1, "api", PipelineStatus::Pending, 2);
+    pipeline.awaiting_review_run = many.first().cloned();
+    pipeline.awaiting_review_runs = Some(many);
+
+    let first = state.observe_event(&updated(1, vec![pipeline]));
+    assert_eq!(kinds_of(&first), [AlertKind::AwaitingReview]);
+    assert_eq!(
+        state.pipelines[&1]["stub__1__api"]
+            .reviews
+            .as_ref()
+            .map(Vec::len),
+        Some(limit)
+    );
+    let next = state.observe_event(&updated(
+        1,
+        vec![pending_with_reviews(3, Some(&["run-next"]))],
+    ));
+    assert_eq!(kinds_of(&next), [AlertKind::AwaitingReview]);
+    assert!(state
+        .observe_event(&updated(1, vec![pending_with_reviews(3, Some(&["run-0"]))]))
+        .is_empty());
+    let evicted = format!("run-{}", limit - 1);
+    assert!(!state.pipelines[&1]["stub__1__api"]
+        .reviews
+        .as_ref()
+        .unwrap()
+        .contains(&evicted));
+
+    let mut sequential = NotificationState::default();
+    sequential.seed(&[run(1, "api", PipelineStatus::Success, 1)], &[summary(1)]);
+    for n in 0..limit {
+        let id = format!("seq-{n}");
+        let notice = sequential.observe_event(&updated(
+            1,
+            vec![pending_with_reviews(2, Some(&[id.as_str()]))],
+        ));
+        assert_eq!(kinds_of(&notice), [AlertKind::AwaitingReview]);
+    }
+    let overflow = sequential.observe_event(&updated(
+        1,
+        vec![pending_with_reviews(3, Some(&["seq-overflow"]))],
+    ));
+    assert_eq!(kinds_of(&overflow), [AlertKind::AwaitingReview]);
+    let expected: Vec<String> = (1..limit)
+        .map(|n| format!("seq-{n}"))
+        .chain(std::iter::once("seq-overflow".to_owned()))
+        .collect();
+    assert_eq!(
+        sequential.pipelines[&1]["stub__1__api"].reviews,
+        Some(expected)
+    );
+    assert!(sequential
+        .observe_event(&updated(1, vec![pending_with_reviews(3, Some(&["seq-1"]))]))
+        .is_empty());
+
+    let mut active_state = NotificationState::default();
+    active_state.seed(&[run(1, "api", PipelineStatus::Success, 1)], &[summary(1)]);
+    assert_eq!(
+        kinds_of(&active_state.observe_event(&updated(
+            1,
+            vec![pending_with_reviews(2, Some(&["run-active"]))],
+        ))),
+        [AlertKind::AwaitingReview]
+    );
+    for n in 0..limit + 5 {
+        let other = format!("other-{n}");
+        let notice = active_state.observe_event(&updated(
+            1,
+            vec![pending_with_reviews(
+                3,
+                Some(&[other.as_str(), "run-active"]),
+            )],
+        ));
+        assert_eq!(kinds_of(&notice), [AlertKind::AwaitingReview]);
+    }
+    let last_other = format!("other-{}", limit + 4);
+    assert!(active_state
+        .observe_event(&updated(
+            1,
+            vec![pending_with_reviews(
+                3,
+                Some(&[last_other.as_str(), "run-active"]),
+            )],
+        ))
+        .is_empty());
+
+    let mut single_state = NotificationState::default();
+    single_state.seed(&[run(1, "api", PipelineStatus::Success, 1)], &[summary(1)]);
+    for n in 0..limit + 10 {
+        let mut entry = run(1, "api", PipelineStatus::Pending, 2);
+        entry.awaiting_review_run = Some(format!("single-{n}"));
+        let notice = single_state.observe_event(&updated(1, vec![entry]));
+        assert_eq!(kinds_of(&notice), [AlertKind::AwaitingReview]);
+    }
+    assert_eq!(
+        single_state.pipelines[&1]["stub__1__api"]
+            .reviews
+            .as_ref()
+            .map(Vec::len),
+        Some(limit)
+    );
 }

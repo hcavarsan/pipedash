@@ -44,9 +44,11 @@ impl From<AlertKind> for CenterTone {
     fn from(kind: AlertKind) -> Self {
         match kind {
             AlertKind::Failed | AlertKind::Degraded => Self::Danger,
-            AlertKind::LongRun | AlertKind::StuckQueue | AlertKind::Outage | AlertKind::Quiet => {
-                Self::Warning
-            }
+            AlertKind::LongRun
+            | AlertKind::StuckQueue
+            | AlertKind::AwaitingReview
+            | AlertKind::Outage
+            | AlertKind::Quiet => Self::Warning,
             AlertKind::Recovered | AlertKind::Finished | AlertKind::Test => Self::Success,
         }
     }
@@ -109,6 +111,7 @@ pub fn notice_label(
         (AlertKind::Failed | AlertKind::Degraded, true) => "Pipeline failed",
         (AlertKind::LongRun, true) => "Running longer than usual",
         (AlertKind::StuckQueue, true) => "Waiting in the queue",
+        (AlertKind::AwaitingReview, true) => "Waiting for review",
         (AlertKind::Quiet, true) => "Stopped running",
         (AlertKind::Recovered | AlertKind::Finished | AlertKind::Test, true) => "Pipeline finished",
         (AlertKind::Recovered | AlertKind::Finished | AlertKind::Test, false) => "Resolved",

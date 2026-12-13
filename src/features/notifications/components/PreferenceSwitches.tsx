@@ -13,6 +13,7 @@ const KINDS: Record<PreferenceKind, { title: string; description: string }> = {
   degraded: { title: 'Degraded workloads', description: 'A deployed workload reports it is unhealthy.' },
   long_run: { title: 'Slow runs', description: 'A run takes far longer than usual.' },
   stuck_queue: { title: 'Stuck in queue', description: 'A run waits in the queue past the limit below.' },
+  awaiting_review: { title: 'Waiting for review', description: 'A run stops to wait for a deployment review.' },
   outage: { title: 'Provider outages', description: "A provider can't be reached or reports an incident." },
   recovered: { title: 'Recoveries', description: 'A failed pipeline passes again or a provider outage ends.' },
 }

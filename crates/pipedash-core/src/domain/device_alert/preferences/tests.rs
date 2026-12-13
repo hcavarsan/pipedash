@@ -177,6 +177,24 @@ fn kinds_and_provider_mutes_toggle_and_only_real_kinds_are_accepted() {
 
     apply(
         &mut preferences,
+        PreferenceChange::Kind {
+            kind: AlertKind::AwaitingReview,
+            enabled: false,
+        },
+    );
+    assert!(!preferences.awaiting_review);
+    assert!(preferences.stuck_queue);
+    apply(
+        &mut preferences,
+        PreferenceChange::Kind {
+            kind: AlertKind::AwaitingReview,
+            enabled: true,
+        },
+    );
+    assert!(preferences.awaiting_review);
+
+    apply(
+        &mut preferences,
         PreferenceChange::ProviderMuted {
             provider_id: 3,
             muted: true,

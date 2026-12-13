@@ -43,6 +43,7 @@ export type AlertKind =
   | 'degraded'
   | 'long_run'
   | 'stuck_queue'
+  | 'awaiting_review'
   | 'outage'
   | 'recovered'
   | 'finished'

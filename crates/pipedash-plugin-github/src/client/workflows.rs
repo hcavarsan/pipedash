@@ -43,6 +43,9 @@ fn workflow_pipeline(
     if resource_state.is_some() {
         metadata.insert("can_enable".to_string(), serde_json::json!(true));
     }
+    if latest_run.is_some_and(|run| run.status == "waiting") {
+        metadata.insert("awaiting_review".to_string(), serde_json::json!(true));
+    }
 
     Pipeline {
         id: format!("{owner}__{repo}__{}", workflow.id),

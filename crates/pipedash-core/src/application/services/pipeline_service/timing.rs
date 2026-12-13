@@ -14,6 +14,10 @@ pub(crate) fn waits_in_queue(run: &PipelineRun) -> bool {
     run.status == PipelineStatus::Pending && !awaits_review(&run.metadata)
 }
 
+pub(crate) fn waits_for_review(run: &PipelineRun) -> bool {
+    run.status == PipelineStatus::Pending && awaits_review(&run.metadata)
+}
+
 pub(crate) fn run_pace(
     run: &PipelineRun, typical_duration_seconds: Option<i64>, queue_limit_seconds: i64,
     now: DateTime<Utc>,

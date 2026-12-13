@@ -30,13 +30,22 @@ interface NotificationStoreActions {
 
 type NotificationStore = NotificationStoreState & NotificationStoreActions
 
-export const PREFERENCE_KINDS = ['failed', 'degraded', 'long_run', 'stuck_queue', 'outage', 'recovered'] as const
+export const PREFERENCE_KINDS = [
+  'failed',
+  'degraded',
+  'long_run',
+  'stuck_queue',
+  'awaiting_review',
+  'outage',
+  'recovered',
+] as const
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   failed: true,
   degraded: true,
   long_run: true,
   stuck_queue: true,
+  awaiting_review: true,
   outage: true,
   recovered: true,
   muted_providers: [],
@@ -83,6 +92,7 @@ function readPreferences(value: unknown): NotificationPreferences {
     degraded: flag('degraded'),
     long_run: flag('long_run'),
     stuck_queue: flag('stuck_queue'),
+    awaiting_review: flag('awaiting_review'),
     outage: flag('outage'),
     recovered: flag('recovered'),
     muted_providers: list('muted_providers', (item): item is number => Number.isInteger(item)),

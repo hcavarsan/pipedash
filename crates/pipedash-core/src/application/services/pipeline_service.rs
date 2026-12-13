@@ -81,6 +81,7 @@ struct RunTiming {
     typical: Option<i64>,
     overdue: Option<String>,
     stuck: Option<String>,
+    review_runs: Vec<String>,
 }
 
 pub struct PipelineService {

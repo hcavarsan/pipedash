@@ -400,6 +400,7 @@ fn each_pipeline_alert_kind_gets_its_own_label() {
         (AlertKind::Failed, "Pipeline failed"),
         (AlertKind::LongRun, "Running longer than usual"),
         (AlertKind::StuckQueue, "Waiting in the queue"),
+        (AlertKind::AwaitingReview, "Waiting for review"),
         (AlertKind::Quiet, "Stopped running"),
         (AlertKind::Recovered, "Pipeline finished"),
     ] {
