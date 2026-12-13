@@ -10,6 +10,7 @@ use pipedash_plugin_api::{
     PluginError,
     PluginResult,
 };
+use tracing::warn;
 
 use super::{
     ProwPlugin,
@@ -83,8 +84,14 @@ impl ProwPlugin {
         };
         let storage = self.storage()?;
         for root in roots {
-            if let Some(build) = storage.latest_build(&bucket, root, job).await? {
-                return Ok(Some(build));
+            match storage.latest_build(&bucket, root, job).await {
+                Ok(Some(build)) => return Ok(Some(build)),
+                Ok(None) => {}
+                Err(error) if error.is_transient() => return Err(error),
+                Err(error) => {
+                    warn!(job, %error, "Skipping unreadable stored build");
+                    return Ok(None);
+                }
             }
         }
         Ok(None)

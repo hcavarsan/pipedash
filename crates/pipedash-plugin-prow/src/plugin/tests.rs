@@ -701,6 +701,76 @@ fn stored_build(job: &str, build_id: i64, started_at: i64) -> Vec<(String, Strin
 }
 
 #[tokio::test]
+async fn one_bad_stored_build_keeps_the_other_pipelines() {
+    let objects = vec![
+        object("logs/ci-b/latest-build.txt", "200"),
+        object("logs/ci-b/200/started.json", "{not json"),
+        object("logs/ci-b/200/finished.json", &finished(2_060, "SUCCESS")),
+    ];
+    let (storage, _) = serve(gcs(objects));
+    let (deck, _) = deck_serving(
+        |deck| {
+            vec![prowjob(
+                "a-300",
+                "ci-a",
+                "300",
+                "success",
+                "periodic",
+                &view(deck, "logs/ci-a/300"),
+            )]
+        },
+        |_| Response::text(404, "missing"),
+    );
+    let plugin = plugin_with(
+        &deck,
+        &[
+            (
+                "selected_items",
+                "kubernetes/test-infra/ci-a,kubernetes/test-infra/ci-b",
+            ),
+            ("history_source", "storage"),
+            ("storage_url", &storage),
+            ("storage_bucket", "gs://bucket"),
+        ],
+    );
+
+    let pipelines = plugin.fetch_pipelines().await.unwrap();
+
+    let summary: Vec<(&str, PipelineStatus, bool)> = pipelines
+        .iter()
+        .map(|p| (p.name.as_str(), p.status, p.last_run.is_some()))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("ci-a", PipelineStatus::Success, true),
+            ("ci-b", PipelineStatus::Pending, false)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn transient_stored_build_error_still_fails_the_fetch() {
+    let (storage, _) = serve(|_| Response::text(503, "busy"));
+    let (deck, _) = deck_serving(|_| Vec::new(), |_| Response::text(404, "missing"));
+    let plugin = plugin_with(
+        &deck,
+        &[
+            ("history_source", "storage"),
+            ("storage_url", &storage),
+            ("storage_bucket", "gs://bucket"),
+        ],
+    );
+
+    let result = plugin.fetch_pipelines().await;
+
+    assert!(
+        matches!(&result, Err(error) if error.is_transient()),
+        "{result:?}"
+    );
+}
+
+#[tokio::test]
 async fn storage_history_merges_older_builds_and_skips_unfinished() {
     let objects = vec![
         object("logs/ci-a/100/started.json", &started(1_000)),
