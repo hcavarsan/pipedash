@@ -228,6 +228,21 @@ pub struct LogSearchResult {
     pub capped: bool,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunLogSearchJob {
+    pub node_id: String,
+    pub name: String,
+    pub total: u64,
+    pub capped: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunLogSearch {
+    pub jobs: Vec<RunLogSearchJob>,
+    pub loading: u32,
+    pub unavailable: u32,
+}
+
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub struct LogCacheStats {
     pub bytes: u64,

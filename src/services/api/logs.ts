@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 
 import { RUN_LOG_SEARCH_TIMEOUT_MS } from '../../constants/timeouts'
-import type { LogLinesPage, LogSearchResult, RunLogDocument, RunLogTree } from '../../types/logs'
+import type { LogLinesPage, LogSearchResult, RunLogDocument, RunLogSearch, RunLogTree } from '../../types/logs'
 import type { ExportFileResult } from '../../types/native'
 import { isRemoteClient } from '../connection'
 import { API_BASE, type HttpClient } from '../http'
@@ -50,6 +50,14 @@ export function createLogsApi(client: HttpClient): LogsService {
       client.request<LogSearchResult>(
         'POST',
         `${runLogPath(pipelineId, runNumber, nodeId)}/search?revision=${revision}&session=${encodeURIComponent(sessionId)}`,
+        query,
+        { timeoutMs: RUN_LOG_SEARCH_TIMEOUT_MS, signal }
+      ),
+
+    searchRunLogs: async (pipelineId, runNumber, sessionId, query, signal) =>
+      client.request<RunLogSearch>(
+        'POST',
+        `/pipelines/${encodeURIComponent(pipelineId)}/runs/${runNumber}/log-search?session=${encodeURIComponent(sessionId)}`,
         query,
         { timeoutMs: RUN_LOG_SEARCH_TIMEOUT_MS, signal }
       ),

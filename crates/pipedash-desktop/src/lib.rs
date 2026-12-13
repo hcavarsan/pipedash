@@ -168,6 +168,7 @@ pub fn run() {
             run_logs::open_run_log,
             run_logs::read_run_log_lines,
             run_logs::search_run_log,
+            run_logs::search_run_logs,
             run_logs::clear_run_logs_cache,
             pipeline_views::list_pipeline_views,
             pipeline_views::get_pipeline_view_page,

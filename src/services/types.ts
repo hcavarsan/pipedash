@@ -1,5 +1,12 @@
 import type { RefreshResult } from '../types/health'
-import type { LogLinesPage, LogSearchQuery, LogSearchResult, RunLogDocument, RunLogTree } from '../types/logs'
+import type {
+  LogLinesPage,
+  LogSearchQuery,
+  LogSearchResult,
+  RunLogDocument,
+  RunLogSearch,
+  RunLogTree,
+} from '../types/logs'
 import type {
   GlobalMetricsConfig,
   MetricsConfig,
@@ -162,6 +169,13 @@ export interface LogsService {
     query: LogSearchQuery,
     signal?: AbortSignal
   ): Promise<LogSearchResult>
+  searchRunLogs(
+    pipelineId: string,
+    runNumber: number,
+    sessionId: string,
+    query: LogSearchQuery,
+    signal?: AbortSignal
+  ): Promise<RunLogSearch>
   clearRunLogsCache(): Promise<void>
   exportRunLog(
     pipelineId: string,

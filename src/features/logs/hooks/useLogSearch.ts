@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { type RunLogSearchIdentity, useRunLogSearch } from '../../../queries/useRunLogQueries'
 import { getErrorCode } from '../../../types/errors'
-import type { LogSearchResult } from '../../../types/logs'
+import type { LogSearchQuery, LogSearchResult } from '../../../types/logs'
 import { errorMessage } from '../../../utils/errorDisplay'
 import type { MatchTriple } from '../components/LogRow'
 import { newSessionId } from '../lib/logActions'
@@ -14,6 +14,7 @@ interface LogSearchOptions {
   runNumber: number
   nodeId: string
   revision: number
+  initial: LogSearchQuery | null
 }
 
 export interface LogSearchState {
@@ -34,11 +35,11 @@ export interface LogSearchState {
 const sameIdentity = (a: RunLogSearchIdentity, b: RunLogSearchIdentity): boolean =>
   a.text === b.text && a.regex === b.regex && a.case_sensitive === b.case_sensitive
 
-export function useLogSearch({ pipelineId, runNumber, nodeId, revision }: LogSearchOptions): LogSearchState {
+export function useLogSearch({ pipelineId, runNumber, nodeId, revision, initial }: LogSearchOptions): LogSearchState {
   const [sessionId] = useState(newSessionId)
-  const [queryText, setQueryText] = useState('')
-  const [regex, setRegex] = useState(false)
-  const [caseSensitive, setCaseSensitive] = useState(false)
+  const [queryText, setQueryText] = useState(initial?.text ?? '')
+  const [regex, setRegex] = useState(initial?.regex ?? false)
+  const [caseSensitive, setCaseSensitive] = useState(initial?.case_sensitive ?? false)
   const search = useRunLogSearch(pipelineId, runNumber, nodeId, revision, sessionId, {
     text: queryText,
     regex,

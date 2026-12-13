@@ -7,6 +7,7 @@ use pipedash_core::domain::{
     LogSearchQuery,
     LogSearchResult,
     RunLogDocument,
+    RunLogSearch,
     RunLogTree,
 };
 use tauri::State;
@@ -70,6 +71,17 @@ pub async fn search_run_log(
             &session_id,
             &query,
         )
+        .await?)
+}
+
+#[tauri::command]
+pub async fn search_run_logs(
+    maybe_core: State<'_, MaybeCoreContext>, pipeline_id: String, run_number: i64,
+    session_id: String, query: LogSearchQuery,
+) -> Result<RunLogSearch, ErrorResponse> {
+    let service = log_service(&maybe_core).await?;
+    Ok(service
+        .search_run(&pipeline_id, run_number, &session_id, &query)
         .await?)
 }
 

@@ -43,6 +43,7 @@ fn allows_post(route: &str) -> bool {
         || (route.starts_with("providers/") && route.ends_with("/refresh"))
         || (route.starts_with("pipelines/")
             && (route.ends_with("/search")
+                || route.ends_with("/log-search")
                 || route.ends_with("/download-ticket")
                 || route.ends_with("/runs/query")))
 }

@@ -5,7 +5,7 @@ import type { LogExportState } from '../hooks/useLogExport'
 import type { LogNavigationState } from '../hooks/useLogNavigation'
 import type { LogSearchState } from '../hooks/useLogSearch'
 import type { LogFilter } from '../lib/logRows'
-import { LogToolbar } from './LogToolbar'
+import { type AllJobsToggle, LogToolbar } from './LogToolbar'
 import { PhoneLogSearch } from './PhoneLogControls'
 
 interface ReadyToolbarProps {
@@ -18,6 +18,7 @@ interface ReadyToolbarProps {
   onFilterChange: (filter: LogFilter) => void
   errorTotal: LogDocumentMeta['error_total']
   logExport: LogExportState
+  allJobs: AllJobsToggle | undefined
   jobUrl: string | null
   providerName: string
   onOpenJob: (() => void) | null
@@ -33,6 +34,7 @@ export function ReadyToolbar({
   onFilterChange,
   errorTotal,
   logExport,
+  allJobs,
   jobUrl,
   providerName,
   onOpenJob,
@@ -58,6 +60,7 @@ export function ReadyToolbar({
   return (
     <LogToolbar
       variant={variant}
+      allJobs={allJobs}
       searchRef={searchRef}
       query={search.queryText}
       onQueryChange={navigation.changeText}
