@@ -183,6 +183,7 @@ const MetricsForm = ({ config }: { config: GlobalMetricsConfig }): ReactNode => 
             onEnter={retention.commit}
             error={retentionError ?? undefined}
             required
+            disabled={isSaving}
           />
         )}
         {retentionError && !customMode && (
