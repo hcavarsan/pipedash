@@ -1195,6 +1195,29 @@ async fn general_settings_saved_in_the_config_file_survive_a_later_toggle() {
 }
 
 #[tokio::test]
+async fn a_failure_webhook_saved_in_the_config_file_is_applied_and_survives_a_relay_toggle() {
+    let h = Harness::new().await;
+    std::fs::write(
+        h.config_state.config_path(),
+        "[push]\nfailure_webhook_url = \"http://127.0.0.1:9/hook\"\n",
+    )
+    .unwrap();
+    h.provider_service
+        .apply_config_file(&h.config_state)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        h.config_state.get().await.push.failure_webhook_url,
+        "http://127.0.0.1:9/hook"
+    );
+    h.config_state.set_push_relay_url("").await.unwrap();
+
+    let saved = h.config_state.load_file().await.unwrap().push;
+    assert_eq!(saved.failure_webhook_url, "http://127.0.0.1:9/hook");
+}
+
+#[tokio::test]
 async fn a_proxy_the_http_client_rejects_keeps_failing_on_every_apply() {
     let h = Harness::new().await;
     std::fs::write(

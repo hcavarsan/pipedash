@@ -17,6 +17,7 @@ use crate::infrastructure::config::schema::{
     GeneralConfig,
     PipedashConfig,
     ProviderFileConfig,
+    PushConfig,
     ViewFileConfig,
 };
 use crate::infrastructure::config::sync::SyncResult;
@@ -132,6 +133,13 @@ impl ConfigState {
         let mut config = self.config.write().await;
         let mut next = (**config).clone();
         next.views = views;
+        *config = Arc::new(next);
+    }
+
+    pub(crate) async fn remember_push(&self, push: PushConfig) {
+        let mut config = self.config.write().await;
+        let mut next = (**config).clone();
+        next.push = push;
         *config = Arc::new(next);
     }
 
