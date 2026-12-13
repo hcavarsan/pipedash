@@ -77,6 +77,9 @@ pub(crate) fn map_pipeline_run(
     if let Some(ns) = namespace {
         metadata.insert("namespace".to_string(), serde_json::json!(ns));
     }
+    if matches!(pipeline.status.as_str(), "manual" | "scheduled") {
+        metadata.insert("on_hold".to_string(), serde_json::json!(true));
+    }
 
     PipelineRun {
         id: format!("{}_{}", project_id, pipeline.id),

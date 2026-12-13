@@ -46,6 +46,18 @@ fn run_pace_should_flag_only_live_runs_past_their_typical_duration() {
 }
 
 #[test]
+fn run_pace_should_never_mark_a_run_on_hold_as_queued_or_stuck() {
+    let (mut held, now) = run_started(PipelineStatus::Pending, 3600);
+    held.metadata
+        .insert("on_hold".into(), serde_json::json!(true));
+
+    let pace = run_pace(&held, None, QUEUE_LIMIT, now);
+
+    assert!(!pace.queued && !pace.stuck);
+    assert_eq!(pace.queue_limit_seconds, None);
+}
+
+#[test]
 fn run_pace_should_mark_a_queued_run_stuck_past_the_limit_unless_it_awaits_review() {
     let (queued, now) = run_started(PipelineStatus::Pending, 600);
     let pace = run_pace(&queued, Some(60), QUEUE_LIMIT, now);
