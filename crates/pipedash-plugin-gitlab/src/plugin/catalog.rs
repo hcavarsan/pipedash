@@ -25,16 +25,18 @@ fn selection_path(project: &types::Project) -> String {
 pub(super) fn available_page(
     response: PaginatedResponse<types::Project>,
 ) -> PaginatedResponse<AvailablePipeline> {
-    PaginatedResponse::new(
-        response
+    PaginatedResponse {
+        items: response
             .items
             .iter()
             .map(mapper::map_available_pipeline)
             .collect(),
-        response.page,
-        response.page_size,
-        response.total_count,
-    )
+        page: response.page,
+        page_size: response.page_size,
+        total_count: response.total_count,
+        total_pages: response.total_pages,
+        has_more: response.has_more,
+    }
 }
 
 impl GitLabPlugin {
