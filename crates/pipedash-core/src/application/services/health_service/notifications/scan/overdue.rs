@@ -13,6 +13,7 @@ use tokio::sync::Semaphore;
 use tokio::time::timeout;
 
 use super::super::pipelines::{
+    ReviewObservation,
     AWAITING_REVIEW_EVENT,
     STUCK_QUEUE_EVENT,
 };
@@ -26,7 +27,7 @@ use super::{
     Target,
 };
 use crate::application::services::pipeline_service::overdue::{
-    awaiting_review_run,
+    awaiting_review_runs,
     overdue_run,
     stuck_queue_run,
     tracks_overdue,
@@ -49,7 +50,7 @@ const OVERDUE_BUDGET: Duration = Duration::from_secs(20);
 pub(in super::super) struct Lag {
     overdue: Option<String>,
     stuck: Option<String>,
-    review: Option<String>,
+    review: Vec<String>,
 }
 
 impl Lag {
@@ -57,7 +58,7 @@ impl Lag {
         Self {
             overdue: overdue_run(runs, now),
             stuck: stuck_queue_run(runs, now, queue_limit),
-            review: awaiting_review_run(runs),
+            review: awaiting_review_runs(runs),
         }
     }
 }
@@ -180,7 +181,10 @@ impl NotificationState {
             mark.checked_at = Some(wall);
             let stuck = replace_run(&mut mark.stuck, lag.stuck);
             let slow = replace_run(&mut mark.overdue, lag.overdue);
-            let review = replace_run(&mut mark.review, lag.review);
+            let review = mark.observe_reviews(
+                ReviewObservation::Authoritative(&lag.review),
+                mark.review_baselined(),
+            );
             if known && stuck {
                 found.push(self.pipeline_notice(
                     &pipeline,
@@ -188,7 +192,7 @@ impl NotificationState {
                     AlertKind::StuckQueue,
                 ));
             }
-            if known && review {
+            if review {
                 found.push(self.pipeline_notice(
                     &pipeline,
                     AWAITING_REVIEW_EVENT,

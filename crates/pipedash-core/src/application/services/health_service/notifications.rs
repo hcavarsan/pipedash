@@ -126,7 +126,7 @@ struct PipelineMark {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stuck: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    review: Option<String>,
+    reviews: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     checked_at: Option<DateTime<Utc>>,
     #[serde(default)]
@@ -144,7 +144,7 @@ impl PipelineMark {
             last_run: pipeline.last_run,
             overdue: pipeline.overdue_run.clone(),
             stuck: pipeline.stuck_queue_run.clone(),
-            review: pipeline.awaiting_review_run.clone(),
+            reviews: pipelines::initial_reviews(pipeline),
             checked_at: None,
             awaiting_success: pipeline.status == PipelineStatus::Failed,
             finished_at: None,

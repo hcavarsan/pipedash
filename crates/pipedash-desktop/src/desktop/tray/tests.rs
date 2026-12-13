@@ -30,6 +30,7 @@ fn entry(id: &str, provider_id: i64, status: PipelineStatus) -> PipelineMenuEntr
             overdue_run: None,
             stuck_queue_run: None,
             awaiting_review_run: None,
+            awaiting_review_runs: None,
             typical_duration_seconds: None,
             cadence: None,
             actions: Default::default(),

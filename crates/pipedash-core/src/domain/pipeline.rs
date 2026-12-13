@@ -82,6 +82,8 @@ pub struct Pipeline {
     pub stuck_queue_run: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub awaiting_review_run: Option<String>,
+    #[serde(skip)]
+    pub awaiting_review_runs: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typical_duration_seconds: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -23,7 +23,11 @@ use crate::application::fetch_scheduler::{
     FetchResult,
 };
 use crate::application::refresh_manager::RefreshMode;
-use crate::application::services::health_service::HealthInput;
+use crate::application::services::health_service::{
+    HealthInput,
+    LocalNotification,
+    NotificationState,
+};
 use crate::application::test_support::plugins::{
     STUB,
     STUB_BOUNDED,
@@ -38,6 +42,7 @@ use crate::application::test_support::{
     StubProvider,
 };
 use crate::domain::{
+    AlertKind,
     DomainError,
     DomainResult,
     Pipeline,
@@ -447,6 +452,243 @@ async fn a_pending_pipeline_flipping_to_awaiting_review_invalidates_its_run_cach
 
     assert_eq!(h.bus.count("pipeline-status-changed"), unchanged + 1);
     assert_eq!(changed.last(), Some(&web));
+}
+
+fn review_run_for(pipeline_id: &str, number: i64, minutes_ago: i64) -> PipelineRun {
+    let mut entry = run(number, "pending", minutes_ago, None);
+    entry.pipeline_id = pipeline_id.to_owned();
+    entry
+        .metadata
+        .insert("awaiting_review".to_owned(), json!(true));
+    entry
+}
+
+fn drain_notices(
+    h: &Harness, cursor: &mut usize, state: &mut NotificationState,
+) -> (Vec<Pipeline>, Vec<LocalNotification>) {
+    let events = h.bus.events();
+    let mut observed = Vec::new();
+    let mut notices = Vec::new();
+    for event in &events[*cursor..] {
+        if let CoreEvent::PipelinesUpdated { pipelines, .. } = event {
+            observed.extend(pipelines.iter().cloned());
+        }
+        notices.extend(state.observe_event(event));
+    }
+    *cursor = events.len();
+
+    (observed, notices)
+}
+
+#[tokio::test]
+async fn startup_pending_pipeline_then_first_refresh_overdue_stays_silent_for_already_waiting_run()
+{
+    let h = Harness::new().await;
+    let (id, stub) = h.add_stub(StubProvider::new).await;
+    let deploy_id = format!("stub__{id}__deploy");
+    let started = Utc::now() - chrono::Duration::minutes(5);
+    let mut deploy = pipeline(id, "deploy", PipelineStatus::Pending);
+    deploy.last_run = Some(started);
+    deploy
+        .metadata
+        .insert("awaiting_review".to_owned(), json!(true));
+    h.repository
+        .update_pipelines_cache(id, std::slice::from_ref(&deploy))
+        .await
+        .unwrap();
+    let waiting_a = review_run_for(&deploy_id, 2, 5);
+    stub.set_pipelines(vec![deploy.clone()]);
+    stub.set_runs(vec![waiting_a.clone()]);
+
+    let cached = h.pipeline_service.cached_pipelines(None).await.unwrap();
+    let providers = h.provider_service.list_providers().await.unwrap();
+    let mut seeded = NotificationState::default();
+    seeded.seed(&cached, &providers);
+    let mut cold = NotificationState::default();
+
+    let mut seeded_cursor = 0;
+    let mut cold_cursor = 0;
+    h.fetch_directly(id).await;
+    let (startup_updates, seeded_startup) = drain_notices(&h, &mut seeded_cursor, &mut seeded);
+    let (_, cold_startup) = drain_notices(&h, &mut cold_cursor, &mut cold);
+
+    assert_eq!(startup_updates.len(), 2);
+    assert_eq!(startup_updates[0].awaiting_review_run, None);
+    assert_eq!(startup_updates[0].awaiting_review_runs, None);
+    assert_eq!(startup_updates[1].awaiting_review_run.as_deref(), Some("2"));
+    assert_eq!(
+        startup_updates[1].awaiting_review_runs,
+        Some(vec!["2".to_owned()])
+    );
+    assert!(seeded_startup.is_empty());
+    assert!(cold_startup.is_empty());
+
+    h.fetch_directly(id).await;
+    let (_, seeded_repeat) = drain_notices(&h, &mut seeded_cursor, &mut seeded);
+    let (_, cold_repeat) = drain_notices(&h, &mut cold_cursor, &mut cold);
+    assert!(seeded_repeat.is_empty());
+    assert!(cold_repeat.is_empty());
+
+    deploy.last_run = Some(Utc::now());
+    let waiting_b = review_run_for(&deploy_id, 3, 1);
+    stub.set_pipelines(vec![deploy]);
+    stub.set_runs(vec![waiting_b, waiting_a]);
+    h.fetch_directly(id).await;
+    let (_, seeded_new) = drain_notices(&h, &mut seeded_cursor, &mut seeded);
+    let (_, cold_new) = drain_notices(&h, &mut cold_cursor, &mut cold);
+
+    assert_eq!(seeded_new.len(), 1);
+    assert_eq!(seeded_new[0].kind, AlertKind::AwaitingReview);
+    assert_eq!(cold_new.len(), 1);
+    assert_eq!(cold_new[0].kind, AlertKind::AwaitingReview);
+}
+
+#[tokio::test]
+async fn startup_pending_pipeline_with_empty_first_refresh_overdue_alerts_on_new_wait() {
+    let h = Harness::new().await;
+    let (id, stub) = h.add_stub(StubProvider::new).await;
+    let deploy_id = format!("stub__{id}__deploy");
+    let started = Utc::now() - chrono::Duration::minutes(3);
+    let mut deploy = pipeline(id, "deploy", PipelineStatus::Pending);
+    deploy.last_run = Some(started);
+    h.repository
+        .update_pipelines_cache(id, std::slice::from_ref(&deploy))
+        .await
+        .unwrap();
+    let mut queued = run(2, "pending", 3, None);
+    queued.pipeline_id = deploy_id.clone();
+    stub.set_pipelines(vec![deploy.clone()]);
+    stub.set_runs(vec![queued]);
+
+    let cached = h.pipeline_service.cached_pipelines(None).await.unwrap();
+    let providers = h.provider_service.list_providers().await.unwrap();
+    let mut state = NotificationState::default();
+    state.seed(&cached, &providers);
+    let mut cursor = 0;
+
+    h.fetch_directly(id).await;
+    let (baseline_updates, baseline_notices) = drain_notices(&h, &mut cursor, &mut state);
+    assert_eq!(baseline_updates.len(), 2);
+    assert_eq!(baseline_updates[0].awaiting_review_runs, None);
+    assert_eq!(baseline_updates[1].awaiting_review_runs, Some(Vec::new()));
+    assert!(baseline_notices.is_empty());
+
+    deploy
+        .metadata
+        .insert("awaiting_review".to_owned(), json!(true));
+    stub.set_pipelines(vec![deploy]);
+    stub.set_runs(vec![review_run_for(&deploy_id, 2, 3)]);
+    h.fetch_directly(id).await;
+    let (_, alerts) = drain_notices(&h, &mut cursor, &mut state);
+
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].kind, AlertKind::AwaitingReview);
+}
+
+#[tokio::test]
+async fn overlapping_review_waits_through_polling_do_not_realert_when_newer_run_resumes() {
+    let h = Harness::new().await;
+    let (id, stub) = h.add_stub(StubProvider::new).await;
+    let deploy_id = format!("stub__{id}__deploy");
+    let t1 = Utc::now() - chrono::Duration::minutes(10);
+    let t2 = Utc::now() - chrono::Duration::minutes(5);
+    let t3 = Utc::now() - chrono::Duration::minutes(2);
+    let t4 = Utc::now() - chrono::Duration::minutes(1);
+
+    let mut initial = pipeline(id, "deploy", PipelineStatus::Success);
+    initial.last_run = Some(t1);
+    let mut done_one = run(1, "success", 10, Some(2));
+    done_one.pipeline_id = deploy_id.clone();
+    stub.set_pipelines(vec![initial]);
+    stub.set_runs(vec![done_one.clone()]);
+
+    let mut state = NotificationState::default();
+    let mut cursor = 0;
+    h.fetch_directly(id).await;
+    let (_, first_seen) = drain_notices(&h, &mut cursor, &mut state);
+    assert!(first_seen.is_empty());
+
+    let mut deploy = pipeline(id, "deploy", PipelineStatus::Pending);
+    deploy.last_run = Some(t2);
+    deploy
+        .metadata
+        .insert("awaiting_review".to_owned(), json!(true));
+    let waiting_a = review_run_for(&deploy_id, 2, 5);
+    stub.set_pipelines(vec![deploy.clone()]);
+    stub.set_runs(vec![waiting_a.clone(), done_one.clone()]);
+    h.fetch_directly(id).await;
+    let (_, alert_a) = drain_notices(&h, &mut cursor, &mut state);
+    assert_eq!(alert_a.len(), 1);
+    assert_eq!(alert_a[0].kind, AlertKind::AwaitingReview);
+
+    deploy.last_run = Some(t3);
+    let waiting_b = review_run_for(&deploy_id, 3, 2);
+    stub.set_pipelines(vec![deploy.clone()]);
+    stub.set_runs(vec![waiting_b.clone(), waiting_a.clone(), done_one.clone()]);
+    h.fetch_directly(id).await;
+    let (_, alert_b) = drain_notices(&h, &mut cursor, &mut state);
+    assert_eq!(alert_b.len(), 1);
+    assert_eq!(alert_b[0].kind, AlertKind::AwaitingReview);
+
+    deploy.metadata.remove("awaiting_review");
+    let mut queued_b = run(3, "pending", 2, None);
+    queued_b.pipeline_id = deploy_id.clone();
+    stub.set_pipelines(vec![deploy.clone()]);
+    stub.set_runs(vec![queued_b, waiting_a.clone(), done_one.clone()]);
+    h.fetch_directly(id).await;
+    let (_, after_b_queued) = drain_notices(&h, &mut cursor, &mut state);
+    assert!(after_b_queued.is_empty());
+
+    let cached = h
+        .pipeline_service
+        .get_cached_pipelines(Some(id))
+        .await
+        .unwrap();
+    assert_eq!(cached[0].awaiting_review_run.as_deref(), Some("2"));
+    assert_eq!(cached[0].awaiting_review_runs, Some(vec!["2".to_owned()]));
+
+    deploy.status = PipelineStatus::Running;
+    let mut running_b = run(3, "running", 2, None);
+    running_b.pipeline_id = deploy_id.clone();
+    stub.set_pipelines(vec![deploy.clone()]);
+    stub.set_runs(vec![running_b.clone(), waiting_a.clone(), done_one.clone()]);
+    h.fetch_directly(id).await;
+    let (_, after_b_running) = drain_notices(&h, &mut cursor, &mut state);
+    assert!(after_b_running.is_empty());
+
+    deploy.status = PipelineStatus::Pending;
+    deploy
+        .metadata
+        .insert("awaiting_review".to_owned(), json!(true));
+    stub.set_pipelines(vec![deploy.clone()]);
+    stub.set_runs(vec![waiting_b, waiting_a, done_one.clone()]);
+    h.fetch_directly(id).await;
+    let (_, alert_b_again) = drain_notices(&h, &mut cursor, &mut state);
+    assert_eq!(alert_b_again.len(), 1);
+    assert_eq!(alert_b_again[0].kind, AlertKind::AwaitingReview);
+
+    deploy.status = PipelineStatus::Running;
+    deploy.metadata.remove("awaiting_review");
+    let mut done_a = run(2, "success", 5, Some(2));
+    done_a.pipeline_id = deploy_id.clone();
+    stub.set_pipelines(vec![deploy.clone()]);
+    stub.set_runs(vec![running_b, done_a.clone(), done_one.clone()]);
+    h.fetch_directly(id).await;
+    let (_, all_cleared) = drain_notices(&h, &mut cursor, &mut state);
+    assert!(all_cleared.is_empty());
+
+    deploy.status = PipelineStatus::Pending;
+    deploy.last_run = Some(t4);
+    deploy
+        .metadata
+        .insert("awaiting_review".to_owned(), json!(true));
+    let waiting_c = review_run_for(&deploy_id, 4, 1);
+    stub.set_pipelines(vec![deploy]);
+    stub.set_runs(vec![waiting_c, done_a, done_one]);
+    h.fetch_directly(id).await;
+    let (_, alert_c) = drain_notices(&h, &mut cursor, &mut state);
+    assert_eq!(alert_c.len(), 1);
+    assert_eq!(alert_c[0].kind, AlertKind::AwaitingReview);
 }
 
 #[tokio::test]

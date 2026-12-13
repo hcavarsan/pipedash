@@ -1,10 +1,16 @@
 use std::collections::BTreeMap;
 
+use chrono::{
+    DateTime,
+    Utc,
+};
+
 use super::{
     LocalNotification,
     NotificationState,
     PipelineMark,
 };
+use crate::application::services::pipeline_service::OVERDUE_RECENT_RUNS;
 use crate::domain::pipeline::notice_title;
 use crate::domain::{
     AlertKind,
@@ -26,7 +32,7 @@ impl NotificationState {
         for pipeline in pipelines {
             let old = previous.get(&pipeline.id);
             let finish = old.and_then(|old| old.finish_of(pipeline));
-            let mark = next_mark(pipeline, old, finish);
+            let (mark, review_alert) = next_mark(pipeline, old, finish);
             if let Some(old) = old {
                 let awaiting_success = old.awaiting_success || old.status == PipelineStatus::Failed;
                 let recovered = awaiting_success && pipeline.status == PipelineStatus::Success;
@@ -63,9 +69,7 @@ impl NotificationState {
                         AlertKind::StuckQueue,
                     ));
                 }
-                if pipeline.awaiting_review_run.is_some()
-                    && old.review != pipeline.awaiting_review_run
-                {
+                if review_alert {
                     found.push(self.pipeline_notice(
                         pipeline,
                         AWAITING_REVIEW_EVENT,
@@ -107,7 +111,7 @@ impl NotificationState {
                 old.status == pipeline.status && old.last_run == pipeline.last_run
             });
             let finish = old.and_then(|old| old.finish_of(pipeline));
-            let mark = next_mark(pipeline, old, finish);
+            let (mark, _) = next_mark(pipeline, old, finish);
             marks.insert(pipeline.id.clone(), mark);
             if !handled {
                 found.push(LocalNotification {
@@ -209,12 +213,103 @@ fn every(seconds: i64) -> String {
     }
 }
 
+pub(super) enum ReviewObservation<'a> {
+    Unknown,
+    Authoritative(&'a [String]),
+    Single(&'a str),
+}
+
+pub(super) fn initial_reviews(pipeline: &Pipeline) -> Option<Vec<String>> {
+    match review_observation(pipeline) {
+        ReviewObservation::Authoritative(runs) => Some(bound_runs(runs)),
+        ReviewObservation::Single(run) => Some(vec![run.to_owned()]),
+        ReviewObservation::Unknown => {
+            (!tracks_review_status(&pipeline.status, pipeline.last_run)).then(Vec::new)
+        }
+    }
+}
+
+fn review_observation(pipeline: &Pipeline) -> ReviewObservation<'_> {
+    if let Some(runs) = pipeline.awaiting_review_runs.as_deref() {
+        return ReviewObservation::Authoritative(runs);
+    }
+    if let Some(run) = pipeline.awaiting_review_run.as_deref() {
+        return ReviewObservation::Single(run);
+    }
+
+    ReviewObservation::Unknown
+}
+
+fn tracks_review_status(status: &PipelineStatus, last_run: Option<DateTime<Utc>>) -> bool {
+    *status == PipelineStatus::Running || (*status == PipelineStatus::Pending && last_run.is_some())
+}
+
+fn bound_runs(runs: &[String]) -> Vec<String> {
+    let mut bounded = Vec::with_capacity(runs.len().min(OVERDUE_RECENT_RUNS));
+    for run in runs {
+        if bounded.len() == OVERDUE_RECENT_RUNS {
+            break;
+        }
+        if !bounded.iter().any(|seen| seen == run) {
+            bounded.push(run.clone());
+        }
+    }
+
+    bounded
+}
+
+impl PipelineMark {
+    pub(super) fn review_baselined(&self) -> bool {
+        self.reviews.is_some() || !tracks_review_status(&self.status, self.last_run)
+    }
+
+    pub(super) fn observe_reviews(
+        &mut self, observation: ReviewObservation<'_>, previous_baselined: bool,
+    ) -> bool {
+        let baselined = previous_baselined || self.reviews.is_some();
+        match observation {
+            ReviewObservation::Unknown => {
+                if self.reviews.is_none()
+                    && (baselined || !tracks_review_status(&self.status, self.last_run))
+                {
+                    self.reviews = Some(Vec::new());
+                }
+                false
+            }
+            ReviewObservation::Authoritative(runs) => {
+                let next = bound_runs(runs);
+                let alerted = baselined
+                    && self
+                        .reviews
+                        .as_deref()
+                        .map_or(!next.is_empty(), |previous| {
+                            next.iter().any(|run| !previous.contains(run))
+                        });
+                self.reviews = Some(next);
+                alerted
+            }
+            ReviewObservation::Single(run) => {
+                let mut next = self.reviews.clone().unwrap_or_default();
+                let is_new = !next.iter().any(|seen| seen == run);
+                if is_new {
+                    if next.len() == OVERDUE_RECENT_RUNS {
+                        next.remove(0);
+                    }
+                    next.push(run.to_owned());
+                }
+                self.reviews = Some(next);
+                baselined && is_new
+            }
+        }
+    }
+}
+
 fn next_mark(
     pipeline: &Pipeline, previous: Option<&PipelineMark>, finish: Option<RunFinish>,
-) -> PipelineMark {
+) -> (PipelineMark, bool) {
     let mut mark = PipelineMark::of(pipeline);
     let Some(old) = previous else {
-        return mark;
+        return (mark, false);
     };
     mark.finished_at = finish.map(|finish| finish.at).or(old.finished_at);
     if pipeline.status != PipelineStatus::Success {
@@ -226,13 +321,12 @@ fn next_mark(
     if mark.stuck.is_none() {
         mark.stuck = old.stuck.clone();
     }
-    if mark.review.is_none() {
-        mark.review = old.review.clone();
-    }
+    mark.reviews = old.reviews.clone();
+    let review_alert = mark.observe_reviews(review_observation(pipeline), old.review_baselined());
     mark.checked_at = old.checked_at;
     if pipeline.cadence.is_none() && pipeline.last_run == old.last_run {
         mark.quiet = old.quiet;
     }
 
-    mark
+    (mark, review_alert)
 }
