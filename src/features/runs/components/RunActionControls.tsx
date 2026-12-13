@@ -4,10 +4,17 @@ import type { ReactNode } from 'react'
 import { ActionSheetCancel } from '../../../components/ios/ActionSheetCancel'
 import type { PipelineRun } from '../../../types/pipelines'
 import { useRunActionItems } from '../hooks/useRunActionItems'
+import type { RunAction } from '../lib/runActions'
 import { useRunActions } from './RunActionsContext'
 
 interface RunActionControlProps {
   run: PipelineRun
+}
+
+function runUnlessBlocked(action: RunAction): void {
+  if (!action.disabled) {
+    void action.execute()
+  }
 }
 
 export function RunActionButtons({ run, withDetails }: RunActionControlProps & { withDetails: boolean }): ReactNode {
@@ -22,12 +29,12 @@ export function RunActionButtons({ run, withDetails }: RunActionControlProps & {
             variant="subtle"
             size="md"
             color="gray"
-            disabled={action.disabled}
+            {...(action.disabled ? { 'aria-disabled': true, 'data-disabled': true } : {})}
             loading={action.pending}
             aria-label={action.label}
             onClick={(event) => {
               event.stopPropagation()
-              void action.execute()
+              runUnlessBlocked(action)
             }}
           >
             {action.icon}
