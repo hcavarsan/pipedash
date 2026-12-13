@@ -117,6 +117,7 @@ impl ProviderService {
             providers: file,
             views,
             general,
+            push,
             ..
         } = loaded;
         let current = config_state.get().await;
@@ -179,6 +180,7 @@ impl ProviderService {
             self.event_bus.emit(CoreEvent::PipelineViewsChanged).await;
         }
         config_state.remember_providers(file).await;
+        config_state.remember_push(push).await;
         if current.general != general {
             let proxy_changed = self.http_client_manager.set_proxy(&general.proxy_url)?;
             config_state.remember_general(general).await;
