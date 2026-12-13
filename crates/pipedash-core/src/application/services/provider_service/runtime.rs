@@ -25,6 +25,7 @@ use crate::domain::{
     DomainResult,
     Provider,
 };
+use crate::event::CoreEvent;
 
 impl ProviderService {
     pub(crate) fn commit_lock(&self, id: i64) -> Arc<Mutex<()>> {
@@ -197,6 +198,11 @@ impl ProviderService {
                 Err(e) => {
                     self.failed_loads.insert(id, Instant::now());
                     tracing::debug!(provider_id = id, error = %e, "Provider not loaded yet");
+                    let lock = self.commit_lock(id);
+                    let _guard = lock.lock().await;
+                    if self.current(id).await.is_none() {
+                        self.record_load_failure(id, &e).await;
+                    }
                 }
             }
         }
@@ -239,6 +245,7 @@ impl ProviderService {
                 }
                 Err(e) => {
                     tracing::warn!(provider_id = id, error = %e, "Failed to load provider");
+                    self.record_load_failure(id, &e).await;
                 }
             }
         }
@@ -248,6 +255,23 @@ impl ProviderService {
         }
 
         Ok(())
+    }
+
+    async fn record_load_failure(&self, id: i64, error: &DomainError) {
+        if matches!(error, DomainError::ProviderNotFound(_)) {
+            return;
+        }
+        match self
+            .repository
+            .update_provider_fetch_status(id, false, Some(error.to_string()))
+            .await
+        {
+            Ok(true) => self.event_bus.emit(CoreEvent::ProvidersChanged).await,
+            Ok(false) => {}
+            Err(e) => {
+                tracing::warn!(provider_id = id, error = %e, "Failed to store provider load error");
+            }
+        }
     }
 }
 
