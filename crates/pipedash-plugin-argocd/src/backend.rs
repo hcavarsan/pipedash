@@ -14,6 +14,7 @@ use crate::client::{
 use crate::cluster::{
     pods,
     ClusterClient,
+    NamespaceListings,
 };
 use crate::types::logs::{
     ApplicationTree,
@@ -45,10 +46,12 @@ impl Backend {
         }
     }
 
-    pub async fn health_tree(&self, app: &Application) -> PluginResult<ApplicationTree> {
+    pub async fn health_tree(
+        &self, app: &Application, listings: &NamespaceListings,
+    ) -> PluginResult<ApplicationTree> {
         match self {
             Self::Api(client) => client.resource_tree(&app.metadata.name).await,
-            Self::Cluster(cluster) => Ok(pods::tree(app, &cluster.pods(app).await?)),
+            Self::Cluster(cluster) => Ok(pods::tree(app, &cluster.pods_from(app, listings).await?)),
         }
     }
 

@@ -50,9 +50,9 @@ fn owned_by_managed(
 }
 
 pub(crate) fn owned_pods(
-    resources: &[ResourceStatus], pods: Vec<Pod>, replica_sets: &[Owned], jobs: &[Owned],
+    resources: &[ResourceStatus], pods: &[Pod], replica_sets: &[Owned], jobs: &[Owned],
 ) -> Vec<Pod> {
-    pods.into_iter()
+    pods.iter()
         .filter(|pod| {
             let meta = &pod.metadata;
             managed(resources, "Pod", &meta.namespace, &meta.name)
@@ -65,6 +65,7 @@ pub(crate) fn owned_pods(
                     owned_by_managed(resources, &meta.namespace, owner, parents)
                 })
         })
+        .cloned()
         .collect()
 }
 
