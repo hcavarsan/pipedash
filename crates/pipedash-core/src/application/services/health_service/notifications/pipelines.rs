@@ -221,7 +221,11 @@ pub(super) enum ReviewObservation<'a> {
 
 pub(super) fn initial_reviews(pipeline: &Pipeline) -> Option<Vec<String>> {
     match review_observation(pipeline) {
-        ReviewObservation::Authoritative(runs) => Some(bound_runs(runs)),
+        ReviewObservation::Authoritative(runs) => {
+            let mut history = Vec::new();
+            record_reviews(&mut history, runs);
+            Some(history)
+        }
         ReviewObservation::Single(run) => Some(vec![run.to_owned()]),
         ReviewObservation::Unknown => {
             (!tracks_review_status(&pipeline.status, pipeline.last_run)).then(Vec::new)
@@ -244,18 +248,38 @@ fn tracks_review_status(status: &PipelineStatus, last_run: Option<DateTime<Utc>>
     *status == PipelineStatus::Running || (*status == PipelineStatus::Pending && last_run.is_some())
 }
 
-fn bound_runs(runs: &[String]) -> Vec<String> {
+fn bound_runs<S: AsRef<str>>(runs: &[S]) -> Vec<&str> {
     let mut bounded = Vec::with_capacity(runs.len().min(OVERDUE_RECENT_RUNS));
     for run in runs {
         if bounded.len() == OVERDUE_RECENT_RUNS {
             break;
         }
-        if !bounded.iter().any(|seen| seen == run) {
-            bounded.push(run.clone());
+        let run = run.as_ref();
+        if !bounded.contains(&run) {
+            bounded.push(run);
         }
     }
 
     bounded
+}
+
+fn record_reviews<S: AsRef<str>>(history: &mut Vec<String>, runs: &[S]) -> bool {
+    let mut has_new = false;
+    for run in bound_runs(runs).into_iter().rev() {
+        if let Some(pos) = history.iter().position(|seen| seen == run) {
+            let existing = history.remove(pos);
+            history.push(existing);
+        } else {
+            has_new = true;
+            history.push(run.to_owned());
+        }
+    }
+    if history.len() > OVERDUE_RECENT_RUNS {
+        let overflow = history.len() - OVERDUE_RECENT_RUNS;
+        history.drain(..overflow);
+    }
+
+    has_new
 }
 
 impl PipelineMark {
@@ -277,28 +301,16 @@ impl PipelineMark {
                 false
             }
             ReviewObservation::Authoritative(runs) => {
-                let next = bound_runs(runs);
-                let alerted = baselined
-                    && self
-                        .reviews
-                        .as_deref()
-                        .map_or(!next.is_empty(), |previous| {
-                            next.iter().any(|run| !previous.contains(run))
-                        });
-                self.reviews = Some(next);
-                alerted
+                let mut history = self.reviews.take().unwrap_or_default();
+                let has_new = record_reviews(&mut history, runs);
+                self.reviews = Some(history);
+                baselined && has_new
             }
             ReviewObservation::Single(run) => {
-                let mut next = self.reviews.clone().unwrap_or_default();
-                let is_new = !next.iter().any(|seen| seen == run);
-                if is_new {
-                    if next.len() == OVERDUE_RECENT_RUNS {
-                        next.remove(0);
-                    }
-                    next.push(run.to_owned());
-                }
-                self.reviews = Some(next);
-                baselined && is_new
+                let mut history = self.reviews.take().unwrap_or_default();
+                let has_new = record_reviews(&mut history, std::slice::from_ref(&run));
+                self.reviews = Some(history);
+                baselined && has_new
             }
         }
     }

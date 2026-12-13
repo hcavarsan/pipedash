@@ -529,6 +529,30 @@ async fn startup_pending_pipeline_then_first_refresh_overdue_stays_silent_for_al
     assert!(seeded_repeat.is_empty());
     assert!(cold_repeat.is_empty());
 
+    deploy.status = PipelineStatus::Running;
+    deploy.metadata.remove("awaiting_review");
+    let mut running_a = run(2, "running", 5, None);
+    running_a.pipeline_id = deploy_id.clone();
+    stub.set_pipelines(vec![deploy.clone()]);
+    stub.set_runs(vec![running_a]);
+    h.fetch_directly(id).await;
+    let (_, seeded_empty) = drain_notices(&h, &mut seeded_cursor, &mut seeded);
+    let (_, cold_empty) = drain_notices(&h, &mut cold_cursor, &mut cold);
+    assert!(seeded_empty.is_empty());
+    assert!(cold_empty.is_empty());
+
+    deploy.status = PipelineStatus::Pending;
+    deploy
+        .metadata
+        .insert("awaiting_review".to_owned(), json!(true));
+    stub.set_pipelines(vec![deploy.clone()]);
+    stub.set_runs(vec![waiting_a.clone()]);
+    h.fetch_directly(id).await;
+    let (_, seeded_reappear) = drain_notices(&h, &mut seeded_cursor, &mut seeded);
+    let (_, cold_reappear) = drain_notices(&h, &mut cold_cursor, &mut cold);
+    assert!(seeded_reappear.is_empty());
+    assert!(cold_reappear.is_empty());
+
     deploy.last_run = Some(Utc::now());
     let waiting_b = review_run_for(&deploy_id, 3, 1);
     stub.set_pipelines(vec![deploy]);
@@ -661,11 +685,10 @@ async fn overlapping_review_waits_through_polling_do_not_realert_when_newer_run_
         .metadata
         .insert("awaiting_review".to_owned(), json!(true));
     stub.set_pipelines(vec![deploy.clone()]);
-    stub.set_runs(vec![waiting_b, waiting_a, done_one.clone()]);
+    stub.set_runs(vec![waiting_b, waiting_a.clone(), done_one.clone()]);
     h.fetch_directly(id).await;
-    let (_, alert_b_again) = drain_notices(&h, &mut cursor, &mut state);
-    assert_eq!(alert_b_again.len(), 1);
-    assert_eq!(alert_b_again[0].kind, AlertKind::AwaitingReview);
+    let (_, b_waits_again) = drain_notices(&h, &mut cursor, &mut state);
+    assert!(b_waits_again.is_empty());
 
     deploy.status = PipelineStatus::Running;
     deploy.metadata.remove("awaiting_review");
@@ -676,6 +699,16 @@ async fn overlapping_review_waits_through_polling_do_not_realert_when_newer_run_
     h.fetch_directly(id).await;
     let (_, all_cleared) = drain_notices(&h, &mut cursor, &mut state);
     assert!(all_cleared.is_empty());
+
+    deploy.status = PipelineStatus::Pending;
+    deploy
+        .metadata
+        .insert("awaiting_review".to_owned(), json!(true));
+    stub.set_pipelines(vec![deploy.clone()]);
+    stub.set_runs(vec![waiting_a, done_one.clone()]);
+    h.fetch_directly(id).await;
+    let (_, a_reappears) = drain_notices(&h, &mut cursor, &mut state);
+    assert!(a_reappears.is_empty());
 
     deploy.status = PipelineStatus::Pending;
     deploy.last_run = Some(t4);

@@ -1465,6 +1465,18 @@ fn startup_none_then_first_authoritative_review_stays_silent_until_a_new_wait() 
         assert!(state
             .observe_event(&updated(1, vec![pending_with_reviews(1, Some(&["run-a"]))]))
             .is_empty());
+        assert!(state
+            .observe_event(&updated(
+                1,
+                vec![pending_with_reviews(1, Some(&["run-b", "run-a"]))],
+            ))
+            .is_empty());
+        assert!(state
+            .observe_event(&updated(1, vec![pending_with_reviews(1, Some(&[]))]))
+            .is_empty());
+        assert!(state
+            .observe_event(&updated(1, vec![pending_with_reviews(1, Some(&["run-a"]))]))
+            .is_empty());
 
         let alert = state.observe_event(&updated(
             1,
@@ -1504,7 +1516,7 @@ fn startup_none_then_authoritative_empty_baseline_preserves_alert_for_new_wait()
 }
 
 #[test]
-fn overlapping_review_waits_in_polling_path_do_not_realert_and_handle_completion() {
+fn overlapping_review_waits_in_polling_path_never_realert_same_run_id() {
     let mut state = NotificationState::default();
     state.seed(&[run(1, "api", PipelineStatus::Success, 1)], &[summary(1)]);
 
@@ -1522,21 +1534,28 @@ fn overlapping_review_waits_in_polling_path_do_not_realert_and_handle_completion
         vec![pending_with_reviews(3, Some(&["run-b", "run-a"]))],
     ));
     let all_done = state.observe_event(&updated(1, vec![pending_with_reviews(4, Some(&[]))]));
-    let a_new_wait =
+    let a_reappears =
         state.observe_event(&updated(1, vec![pending_with_reviews(5, Some(&["run-a"]))]));
+    state = reload(&state);
+    let b_after_reload =
+        state.observe_event(&updated(1, vec![pending_with_reviews(5, Some(&["run-b"]))]));
+    let c_new_wait =
+        state.observe_event(&updated(1, vec![pending_with_reviews(6, Some(&["run-c"]))]));
 
     assert_eq!(kinds_of(&alert_a), [AlertKind::AwaitingReview]);
     assert_eq!(kinds_of(&alert_b), [AlertKind::AwaitingReview]);
     assert!(b_resumed.is_empty());
     assert!(transient.is_empty());
     assert!(still_a.is_empty());
-    assert_eq!(kinds_of(&b_waits_again), [AlertKind::AwaitingReview]);
+    assert!(b_waits_again.is_empty());
     assert!(all_done.is_empty());
-    assert_eq!(kinds_of(&a_new_wait), [AlertKind::AwaitingReview]);
+    assert!(a_reappears.is_empty());
+    assert!(b_after_reload.is_empty());
+    assert_eq!(kinds_of(&c_new_wait), [AlertKind::AwaitingReview]);
 }
 
 #[tokio::test]
-async fn overlapping_review_waits_in_scan_path_do_not_realert_and_handle_completion() {
+async fn overlapping_review_waits_in_scan_path_never_realert_same_run_id() {
     let mut rig = Rig::new();
     let id = "stub__1__api";
     let stub = rig.stub(1, |stub| stub);
@@ -1567,14 +1586,20 @@ async fn overlapping_review_waits_in_scan_path_do_not_realert_and_handle_complet
     assert!(rig.scan(&[1]).await.is_empty());
 
     stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 3)]);
-    stub.set_runs(vec![wait_b, wait_a]);
-    let alert_b_again = rig.scan(&[1]).await;
-    assert_eq!(kinds_of(&alert_b_again), [AlertKind::AwaitingReview]);
+    stub.set_runs(vec![wait_b.clone(), wait_a.clone()]);
+    assert!(rig.scan(&[1]).await.is_empty());
 
     stub.set_pipelines(vec![run(1, "api", PipelineStatus::Running, 3)]);
     stub.set_runs(vec![running_b, stub_run(id, 10, 60)]);
     assert!(rig.scan(&[1]).await.is_empty());
-    assert_eq!(rig.state.pipelines[&1][id].reviews, Some(Vec::new()));
+    assert_eq!(
+        rig.state.pipelines[&1][id].reviews,
+        Some(vec![wait_a.id.clone(), wait_b.id.clone()])
+    );
+
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 3)]);
+    stub.set_runs(vec![wait_a]);
+    assert!(rig.scan(&[1]).await.is_empty());
 
     stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 4)]);
     stub.set_runs(vec![wait_c]);
@@ -1582,8 +1607,33 @@ async fn overlapping_review_waits_in_scan_path_do_not_realert_and_handle_complet
     assert_eq!(kinds_of(&alert_c), [AlertKind::AwaitingReview]);
 }
 
+#[tokio::test]
+async fn startup_review_baseline_in_scan_path_survives_empty_results_until_new_run() {
+    let mut rig = Rig::new();
+    let id = "stub__1__api";
+    let wait_a = review_run_numbered(id, 10, 5);
+    let wait_b = review_run_numbered(id, 11, 1);
+    let stub = rig.stub(1, |stub| stub.with_runs(vec![wait_a.clone()]));
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 2)]);
+
+    assert!(rig.scan(&[1]).await.is_empty());
+
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Running, 2)]);
+    stub.set_runs(vec![running_run_numbered(id, 10, 0)]);
+    assert!(rig.scan(&[1]).await.is_empty());
+
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 2)]);
+    stub.set_runs(vec![wait_a]);
+    assert!(rig.scan(&[1]).await.is_empty());
+
+    stub.set_pipelines(vec![run(1, "api", PipelineStatus::Pending, 3)]);
+    stub.set_runs(vec![wait_b]);
+    let alert_b = rig.scan(&[1]).await;
+    assert_eq!(kinds_of(&alert_b), [AlertKind::AwaitingReview]);
+}
+
 #[test]
-fn review_wait_state_is_bounded_per_pipeline() {
+fn review_wait_state_is_bounded_with_stable_eviction_per_pipeline() {
     let limit = crate::application::services::pipeline_service::OVERDUE_RECENT_RUNS;
     let mut state = NotificationState::default();
     state.seed(&[run(1, "api", PipelineStatus::Success, 1)], &[summary(1)]);
@@ -1602,6 +1652,78 @@ fn review_wait_state_is_bounded_per_pipeline() {
             .map(Vec::len),
         Some(limit)
     );
+    let next = state.observe_event(&updated(
+        1,
+        vec![pending_with_reviews(3, Some(&["run-next"]))],
+    ));
+    assert_eq!(kinds_of(&next), [AlertKind::AwaitingReview]);
+    assert!(state
+        .observe_event(&updated(1, vec![pending_with_reviews(3, Some(&["run-0"]))]))
+        .is_empty());
+    let evicted = format!("run-{}", limit - 1);
+    assert!(!state.pipelines[&1]["stub__1__api"]
+        .reviews
+        .as_ref()
+        .unwrap()
+        .contains(&evicted));
+
+    let mut sequential = NotificationState::default();
+    sequential.seed(&[run(1, "api", PipelineStatus::Success, 1)], &[summary(1)]);
+    for n in 0..limit {
+        let id = format!("seq-{n}");
+        let notice = sequential.observe_event(&updated(
+            1,
+            vec![pending_with_reviews(2, Some(&[id.as_str()]))],
+        ));
+        assert_eq!(kinds_of(&notice), [AlertKind::AwaitingReview]);
+    }
+    let overflow = sequential.observe_event(&updated(
+        1,
+        vec![pending_with_reviews(3, Some(&["seq-overflow"]))],
+    ));
+    assert_eq!(kinds_of(&overflow), [AlertKind::AwaitingReview]);
+    let expected: Vec<String> = (1..limit)
+        .map(|n| format!("seq-{n}"))
+        .chain(std::iter::once("seq-overflow".to_owned()))
+        .collect();
+    assert_eq!(
+        sequential.pipelines[&1]["stub__1__api"].reviews,
+        Some(expected)
+    );
+    assert!(sequential
+        .observe_event(&updated(1, vec![pending_with_reviews(3, Some(&["seq-1"]))]))
+        .is_empty());
+
+    let mut active_state = NotificationState::default();
+    active_state.seed(&[run(1, "api", PipelineStatus::Success, 1)], &[summary(1)]);
+    assert_eq!(
+        kinds_of(&active_state.observe_event(&updated(
+            1,
+            vec![pending_with_reviews(2, Some(&["run-active"]))],
+        ))),
+        [AlertKind::AwaitingReview]
+    );
+    for n in 0..limit + 5 {
+        let other = format!("other-{n}");
+        let notice = active_state.observe_event(&updated(
+            1,
+            vec![pending_with_reviews(
+                3,
+                Some(&[other.as_str(), "run-active"]),
+            )],
+        ));
+        assert_eq!(kinds_of(&notice), [AlertKind::AwaitingReview]);
+    }
+    let last_other = format!("other-{}", limit + 4);
+    assert!(active_state
+        .observe_event(&updated(
+            1,
+            vec![pending_with_reviews(
+                3,
+                Some(&[last_other.as_str(), "run-active"]),
+            )],
+        ))
+        .is_empty());
 
     let mut single_state = NotificationState::default();
     single_state.seed(&[run(1, "api", PipelineStatus::Success, 1)], &[summary(1)]);
