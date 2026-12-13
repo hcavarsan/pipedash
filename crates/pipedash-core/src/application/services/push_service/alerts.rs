@@ -127,7 +127,7 @@ impl PushService {
             .get_provider(pipeline.provider_id)
             .await
         {
-            Ok(Some(config)) => config.name,
+            Ok(Some(config)) => config.display_name().to_string(),
             _ => pipeline.provider_type.clone(),
         };
         let run = match pipeline.status {

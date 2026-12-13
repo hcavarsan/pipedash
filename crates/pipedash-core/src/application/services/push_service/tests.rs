@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use crate::domain::{
     DomainError,
+    ProviderConfig,
     PushSubscription,
 };
 use crate::infrastructure::push_relay::RelayOutcome;
@@ -228,4 +229,52 @@ async fn a_failure_is_posted_to_the_team_webhook_without_a_push_relay() {
     assert_eq!(message["provider"], "stub");
     assert_eq!(message["branch"], "main");
     assert!(message["text"].as_str().unwrap().starts_with("CI failed"));
+}
+
+#[tokio::test]
+async fn the_webhook_names_the_provider_by_its_display_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = context(dir.path(), Arc::new(MemoryTokenStore::new())).await;
+    let provider_id = core
+        .provider_service
+        .repository()
+        .add_provider(&ProviderConfig {
+            id: None,
+            name: "work-ci".into(),
+            provider_type: "stub".into(),
+            token: "token".into(),
+            config: std::collections::HashMap::from([(
+                "display_name".to_string(),
+                "Team CI".to_string(),
+            )]),
+            refresh_interval: 30,
+            version: None,
+        })
+        .await
+        .unwrap();
+    let (url, server) = webhook_stub().await;
+    std::fs::write(
+        core.config_state.config_path(),
+        format!("[push]\nfailure_webhook_url = \"{url}\"\n"),
+    )
+    .unwrap();
+    core.config_state.reload().await.unwrap();
+    core.config_state.set_push_relay_url("").await.unwrap();
+    core.config_state.reload().await.unwrap();
+    let mut pipeline = failed_pipeline();
+    pipeline.provider_id = provider_id;
+
+    core.push_service()
+        .notify_failures(&[pipeline])
+        .await
+        .unwrap();
+    let request = tokio::time::timeout(std::time::Duration::from_secs(15), server)
+        .await
+        .unwrap()
+        .unwrap();
+    let (_, body) = request.split_once('\n').unwrap();
+    let message: serde_json::Value = serde_json::from_str(body).unwrap();
+
+    assert_eq!(message["provider"], "Team CI");
+    assert!(message["text"].as_str().unwrap().contains("Team CI"));
 }
