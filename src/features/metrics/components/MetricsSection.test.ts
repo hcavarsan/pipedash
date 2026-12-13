@@ -90,7 +90,7 @@ const openCustomDays = async (user: UserEvent): Promise<HTMLInputElement> => {
   return days
 }
 
-test('saving custom retention keeps a newer draft and the next submission sends it', async (context) => {
+test('custom days field is locked while its save runs', async (context) => {
   const user = userEvent.setup({ document })
   const backend = mockBackend(context)
   const gate = Promise.withResolvers<void>()
@@ -99,25 +99,18 @@ test('saving custom retention keeps a newer draft and the next submission sends 
   const days = await openCustomDays(user)
 
   await user.clear(days)
-  await user.type(days, '30')
-  await user.tab()
+  await user.type(days, '30{Enter}')
   await waitFor(() => assert.deepEqual(backend.saves, [{ enabled: true, retentionDays: 30 }]))
+  assert.equal(days.disabled, true)
 
-  await user.clear(days)
-  await user.type(days, '45')
-  assert.equal(days.value, '45')
-
+  await user.type(days, '45{Enter}')
   await act(async () => gate.resolve())
-  await waitFor(() => assert.equal(backend.config.default_retention_days, 30))
-  assert.equal(days.value, '45')
-
-  await user.tab()
-  await user.click(days)
-  await user.tab()
-  await waitFor(() => assert.deepEqual(backend.saves.at(-1), { enabled: true, retentionDays: 45 }))
+  await waitFor(() => assert.equal(days.disabled, false))
+  assert.equal(days.value, '30')
+  assert.deepEqual(backend.saves, [{ enabled: true, retentionDays: 30 }])
 })
 
-test('a failed retention save does not overwrite a newer draft', async (context) => {
+test('a failed retention save restores the saved value and unlocks the field', async (context) => {
   const user = userEvent.setup({ document })
   const backend = mockBackend(context)
   const gate = Promise.withResolvers<void>()
@@ -129,14 +122,11 @@ test('a failed retention save does not overwrite a newer draft', async (context)
   await user.clear(days)
   await user.type(days, '30')
   await user.tab()
-  await waitFor(() => assert.equal(backend.saves.length, 1))
-
-  await user.clear(days)
-  await user.type(days, '45')
+  await waitFor(() => assert.equal(days.disabled, true))
   await act(async () => gate.resolve())
 
-  await waitFor(() => assert.equal(backend.saves.length, 1))
-  await waitFor(() => assert.equal(days.value, '45'))
+  await waitFor(() => assert.equal(days.disabled, false))
+  assert.equal(days.value, '7')
   assert.equal(backend.config.default_retention_days, 7)
 })
 
