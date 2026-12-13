@@ -6,7 +6,10 @@ use axum::http::{
     Request,
     StatusCode,
 };
-use pipedash_core::infrastructure::StorageManager;
+use pipedash_core::infrastructure::{
+    MigrationPlan,
+    StorageManager,
+};
 use tower::ServiceExt;
 
 use super::*;
@@ -354,5 +357,99 @@ async fn configured_storage_wizard_moves_data_without_reopening_initial_setup() 
             StatusCode::CONFLICT
         );
     }
+    state.core().await.unwrap().shutdown().await;
+}
+
+#[tokio::test]
+async fn dry_run_migration_keeps_the_api_password_and_the_storage() {
+    const CHILD: &str = "PIPEDASH_DRY_RUN_MIGRATION_TEST_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let root =
+            std::env::temp_dir().join(format!("pipedash-dry-run-migration-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "routes::storage::tests::dry_run_migration_keeps_the_api_password_and_the_storage",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("PIPEDASH_CONFIG_PATH", root.join("config.toml"))
+            .env("PIPEDASH_VAULT_PASSWORD", "operator-password")
+            .env_remove("PIPEDASH_DATA_DIR")
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let config_path = ConfigLoader::discover_config_path();
+    let root = config_path.parent().unwrap();
+    let mut config = PipedashConfig::default();
+    config.storage.data_dir = root.join("source").display().to_string();
+    config.general.metrics_enabled = false;
+    config.general.status_pages_enabled = false;
+    ConfigLoader::save(&config, &config_path).unwrap();
+    let mut target = config.clone();
+    target.storage.data_dir = root.join("target").display().to_string();
+    let manager = StorageManager::from_config(config.clone(), false)
+        .await
+        .unwrap();
+    let bus = Arc::new(WebSocketEventBus::new());
+    let registry = crate::test_support::registry();
+    let core =
+        pipedash_core::CoreContext::with_storage_manager(&manager, bus.clone(), registry.clone())
+            .await
+            .unwrap();
+    let state = AppState::initialized(bus, core, manager, registry);
+    state.set_api_token("operator-password");
+    let manager_before = state.storage_manager().await.unwrap();
+    let app = crate::app(state.clone(), None);
+    let body = serde_json::json!({
+        "plan": MigrationPlan {
+            from: config,
+            to: target,
+            steps: Vec::new(),
+            migrate_tokens: true,
+            migrate_configs: true,
+            migrate_cache: false,
+            backend_changed: false,
+            data_dir_changed: true,
+            created_at: chrono::Utc::now(),
+        },
+        "options": {
+            "migrate_tokens": true,
+            "migrate_cache": false,
+            "token_password": "dry-run-guess",
+            "dry_run": true,
+        },
+    });
+
+    let (status, result) = post_draft(
+        &app,
+        "/api/v1/storage/migration/execute",
+        &body,
+        Some("operator-password"),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["success"], true);
+    assert_eq!(state.api_token().as_deref(), Some("operator-password"));
+    assert_eq!(
+        std::env::var("PIPEDASH_VAULT_PASSWORD").unwrap(),
+        "operator-password"
+    );
+    assert!(Arc::ptr_eq(
+        &manager_before,
+        &state.storage_manager().await.unwrap()
+    ));
     state.core().await.unwrap().shutdown().await;
 }
