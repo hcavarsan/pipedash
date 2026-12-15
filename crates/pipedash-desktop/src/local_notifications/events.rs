@@ -53,7 +53,7 @@ pub(super) async fn deliver<R: Runtime>(
         {
             break;
         }
-        let finished = notice.pipeline_id.clone().zip(notice.finish);
+        let finished = notice.pipeline_id.clone().zip(notice.finish.clone());
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
             crate::system_notifications::show_system_notification(

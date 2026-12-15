@@ -292,7 +292,7 @@ async fn a_one_time_watch_is_used_once_even_when_the_server_restarts() {
     let saved = devices.notification_preferences().await.unwrap()[&device.id].clone();
     assert_eq!(
         saved.watch_once[0].fired_at,
-        first[0].finish.map(|finish| finish.at)
+        first[0].finish.as_ref().map(|finish| finish.at)
     );
     assert!(saved.allows(
         AlertKind::Finished,
@@ -372,25 +372,132 @@ async fn an_excluded_failure_is_stored_without_firing_the_device_watch() {
         .unwrap();
     let mut failure = run(PipelineStatus::Failed, 1);
     failure.branch = Some("feature/x".into());
-    let mut success = run(PipelineStatus::Success, 2);
-    success.branch = Some("main".into());
+    let alerts = recorded(
+        &h,
+        false,
+        vec![updated(run(PipelineStatus::Success, 0)), updated(failure)],
+    )
+    .await;
+    assert_eq!(alerts.len(), 1);
+    assert!(alerts[0].finish.is_some());
+    assert_eq!(alerts[0].branch.as_deref(), Some("feature/x"));
+    assert_eq!(
+        devices.notification_preferences().await.unwrap()[&device.id],
+        preferences
+    );
+}
+
+#[tokio::test]
+async fn an_excluded_failure_does_not_block_a_one_time_watch_for_the_next_allowed_branch_finish() {
+    let h = Harness::new().await;
+    let devices = DeviceRepository::new(DatabasePool::Sqlite(h.pool.clone()));
+    let main_device = PairedDevice::issue("Pixel", "android").0;
+    let any_device = PairedDevice::issue("iPad", "ios").0;
+    devices.insert(&main_device).await.unwrap();
+    devices.insert(&any_device).await.unwrap();
+    let since = Utc::now() - Duration::minutes(1);
+    let watch = crate::domain::OnceWatch {
+        pipeline_id: "stub__1__api".into(),
+        since,
+        fired_at: None,
+    };
+    let quiet_kinds = NotificationPreferences {
+        failed: false,
+        degraded: false,
+        long_run: false,
+        stuck_queue: false,
+        outage: false,
+        recovered: false,
+        ..Default::default()
+    };
+    devices
+        .set_notification_preferences(
+            &main_device.id,
+            &NotificationPreferences {
+                branches: vec!["main".into()],
+                watch_once: vec![watch.clone()],
+                ..quiet_kinds.clone()
+            },
+        )
+        .await
+        .unwrap();
+    devices
+        .set_notification_preferences(
+            &any_device.id,
+            &NotificationPreferences {
+                watch_once: vec![watch],
+                ..quiet_kinds
+            },
+        )
+        .await
+        .unwrap();
+
+    let mut excluded_failure = run(PipelineStatus::Failed, 1);
+    excluded_failure.branch = Some("feature/x".into());
+    let mut allowed_recovery = run(PipelineStatus::Success, 2);
+    allowed_recovery.branch = Some("main".into());
+    let mut same_session_next = run(PipelineStatus::Success, 3);
+    same_session_next.branch = Some("main".into());
+
     let alerts = recorded(
         &h,
         false,
         vec![
             updated(run(PipelineStatus::Success, 0)),
-            updated(failure),
-            updated(success),
+            updated(excluded_failure.clone()),
+            updated(excluded_failure),
+            updated(allowed_recovery.clone()),
+            updated(allowed_recovery),
+            updated(run(PipelineStatus::Running, 3)),
+            updated(same_session_next),
         ],
     )
     .await;
+
     assert_eq!(alerts.len(), 2);
-    assert!(alerts[0].finish.is_some());
+    assert_eq!(alerts[0].kind, AlertKind::Failed);
     assert_eq!(alerts[0].branch.as_deref(), Some("feature/x"));
     assert_eq!(alerts[1].kind, AlertKind::Recovered);
     assert_eq!(alerts[1].branch.as_deref(), Some("main"));
+
+    let saved = devices.notification_preferences().await.unwrap();
+    let main_saved = &saved[&main_device.id];
+    let any_saved = &saved[&any_device.id];
     assert_eq!(
-        devices.notification_preferences().await.unwrap()[&device.id],
-        preferences
+        main_saved.watch_once[0].fired_at,
+        alerts[1].finish.as_ref().map(|finish| finish.at)
     );
+    assert!(!alerts[0].allowed_by(main_saved));
+    assert!(alerts[1].allowed_by(main_saved));
+    assert_eq!(
+        any_saved.watch_once[0].fired_at,
+        alerts[0].finish.as_ref().map(|finish| finish.at)
+    );
+    assert!(alerts[0].allowed_by(any_saved));
+    assert!(!alerts[1].allowed_by(any_saved));
+
+    let mut after_restart_success = run(PipelineStatus::Success, 4);
+    after_restart_success.branch = Some("main".into());
+    let mut after_restart_failure = run(PipelineStatus::Failed, 5);
+    after_restart_failure.branch = Some("main".into());
+
+    let after_restart = recorded(
+        &h,
+        false,
+        vec![
+            updated(run(PipelineStatus::Running, 4)),
+            updated(after_restart_success),
+            updated(after_restart_failure),
+        ],
+    )
+    .await;
+
+    assert_eq!(after_restart.len(), 3);
+    assert_eq!(after_restart[2].kind, AlertKind::Failed);
+    assert_eq!(after_restart[2].branch.as_deref(), Some("main"));
+    let saved_after = devices.notification_preferences().await.unwrap();
+    assert_eq!(saved_after[&main_device.id], *main_saved);
+    assert_eq!(saved_after[&any_device.id], *any_saved);
+    assert!(!after_restart[2].allowed_by(&saved_after[&main_device.id]));
+    assert!(!after_restart[2].allowed_by(&saved_after[&any_device.id]));
 }

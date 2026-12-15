@@ -69,6 +69,7 @@ export type NotificationPreferences = Record<PreferenceKind, boolean> & {
 export interface RunFinish {
   at: string
   previous: string | null
+  branch_previous?: Record<string, string>
 }
 
 export interface HostAlert {

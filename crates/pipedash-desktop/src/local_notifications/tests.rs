@@ -81,16 +81,13 @@ fn the_app_copy_decides_what_is_shown_and_uses_a_one_time_watch_once() {
         .admit(&observed(1, AlertKind::Failed, "stub__1__web", None))
         .is_none());
 
-    let finish = RunFinish {
-        at: request.since + Span::minutes(1),
-        previous: None,
-    };
+    let finish = RunFinish::new(request.since + Span::minutes(1), None);
     let shown = state
         .admit(&observed(
             2,
             AlertKind::Finished,
             "stub__1__api",
-            Some(finish),
+            Some(finish.clone()),
         ))
         .unwrap();
     let used = OnceWatch {

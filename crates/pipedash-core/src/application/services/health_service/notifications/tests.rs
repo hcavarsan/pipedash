@@ -286,13 +286,14 @@ async fn a_cold_scan_baselines_silently_and_later_failures_notify() {
             provider_ids: vec![1],
             kind: AlertKind::Failed,
             branch: None,
-            finish: found[0].finish,
+            finish: found[0].finish.clone(),
             level: None,
             link: None,
         }]
     );
     assert!(found[0]
         .finish
+        .as_ref()
         .is_some_and(|finish| finish.previous.is_none()));
 }
 
@@ -304,15 +305,21 @@ fn a_finished_run_names_its_outcome_and_remembers_the_previous_finish() {
     let first = state.observe_event(&updated(1, vec![run(1, "api", PipelineStatus::Success, 1)]));
     assert_eq!(titles(&first), ["api succeeded · acme/app"]);
     assert_eq!(first[0].kind, AlertKind::Finished);
-    let first_at = first[0].finish.map(|finish| finish.at);
+    let first_at = first[0].finish.as_ref().map(|finish| finish.at);
     assert!(first_at.is_some());
-    assert_eq!(first[0].finish.and_then(|finish| finish.previous), None);
+    assert_eq!(
+        first[0].finish.as_ref().and_then(|finish| finish.previous),
+        None
+    );
 
     state = reload(&state);
     let skipped = state.observe_event(&updated(1, vec![run(1, "api", PipelineStatus::Skipped, 2)]));
     assert_eq!(titles(&skipped), ["api was skipped · acme/app"]);
     assert_eq!(
-        skipped[0].finish.and_then(|finish| finish.previous),
+        skipped[0]
+            .finish
+            .as_ref()
+            .and_then(|finish| finish.previous),
         first_at
     );
 
@@ -341,7 +348,7 @@ fn admission_shows_a_watched_finish_once_and_reports_the_request_it_used() {
     let notice = state
         .observe_event(&updated(1, vec![run(1, "api", PipelineStatus::Success, 1)]))
         .remove(0);
-    let finish = notice.finish.unwrap();
+    let finish = notice.finish.clone().unwrap();
     let observed = ObservedNotification {
         id: 7,
         at: finish.at,
@@ -479,7 +486,7 @@ fn a_failed_pipeline_notifies_once_when_it_passes_again() {
                 provider_ids: vec![1],
                 kind: AlertKind::Recovered,
                 branch: None,
-                finish: found[0].finish,
+                finish: found[0].finish.clone(),
                 level: None,
                 link: None,
             }]
@@ -1393,4 +1400,98 @@ async fn live_events_and_background_scans_select_the_same_branch_transitions() {
         ]
     );
     assert_eq!(background, live);
+}
+
+#[test]
+fn a_one_time_watch_fires_on_the_first_allowed_branch_finish_after_excluded_failures_and_reload() {
+    let mut state = NotificationState::default();
+    let seed = run(1, "api", PipelineStatus::Success, 0);
+    state.seed(&[seed], &[summary(1)]);
+
+    let mut prior_main = run(1, "api", PipelineStatus::Failed, 1);
+    prior_main.branch = Some("main".into());
+    let prior = state.observe_event(&updated(1, vec![prior_main])).remove(0);
+    let since = prior.finish.as_ref().unwrap().at + chrono::Duration::milliseconds(1);
+    std::thread::sleep(Duration::from_millis(2));
+
+    let quiet = NotificationPreferences {
+        failed: false,
+        degraded: false,
+        long_run: false,
+        stuck_queue: false,
+        outage: false,
+        recovered: false,
+        ..Default::default()
+    };
+    let watch = OnceWatch {
+        pipeline_id: "stub__1__api".into(),
+        since,
+        fired_at: None,
+    };
+    let mut main_prefs = NotificationPreferences {
+        branches: vec!["main".into()],
+        watch_once: vec![watch.clone()],
+        ..quiet.clone()
+    };
+    let mut any_prefs = NotificationPreferences {
+        watch_once: vec![watch],
+        ..quiet
+    };
+
+    let mut excluded_failure = run(1, "api", PipelineStatus::Failed, 2);
+    excluded_failure.branch = Some("feature/x".into());
+    let excluded_notice = state
+        .observe_event(&updated(1, vec![excluded_failure]))
+        .remove(0);
+    let excluded_at = excluded_notice.finish.as_ref().unwrap().at;
+    let excluded_observed = ObservedNotification {
+        id: 1,
+        at: excluded_at,
+        notice: excluded_notice.clone(),
+    };
+    assert!(excluded_observed.admit(&mut main_prefs).is_none());
+    assert_eq!(main_prefs.watch_once[0].fired_at, None);
+    let any_shown = excluded_observed.admit(&mut any_prefs).unwrap();
+    assert_eq!(
+        any_shown.fired.as_ref().and_then(|fired| fired.fired_at),
+        Some(excluded_at)
+    );
+
+    state = reload(&state);
+    std::thread::sleep(Duration::from_millis(2));
+    let mut allowed_recovery = run(1, "api", PipelineStatus::Success, 3);
+    allowed_recovery.branch = Some("main".into());
+    let allowed_notice = state
+        .observe_event(&updated(1, vec![allowed_recovery]))
+        .remove(0);
+    let allowed_at = allowed_notice.finish.as_ref().unwrap().at;
+    let allowed_observed = ObservedNotification {
+        id: 2,
+        at: allowed_at,
+        notice: allowed_notice.clone(),
+    };
+    assert_eq!(
+        wanted_notifications(&main_prefs, vec![excluded_notice, allowed_notice.clone()]).len(),
+        1
+    );
+    let main_shown = allowed_observed.admit(&mut main_prefs).unwrap();
+    assert_eq!(main_shown.notice.kind, AlertKind::Recovered);
+    assert_eq!(main_shown.notice.branch.as_deref(), Some("main"));
+    assert_eq!(
+        main_shown.fired.as_ref().and_then(|fired| fired.fired_at),
+        Some(allowed_at)
+    );
+    assert!(allowed_observed.admit(&mut any_prefs).is_none());
+
+    std::thread::sleep(Duration::from_millis(2));
+    let mut later_main = run(1, "api", PipelineStatus::Failed, 4);
+    later_main.branch = Some("main".into());
+    let later_notice = state.observe_event(&updated(1, vec![later_main])).remove(0);
+    let later_observed = ObservedNotification {
+        id: 3,
+        at: later_notice.finish.as_ref().unwrap().at,
+        notice: later_notice,
+    };
+    assert!(later_observed.admit(&mut main_prefs).is_none());
+    assert!(later_observed.admit(&mut any_prefs).is_none());
 }

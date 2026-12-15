@@ -110,31 +110,16 @@ fn a_one_time_watch_lets_only_the_first_finish_after_it_through() {
 
     assert!(allows(
         AlertKind::Finished,
-        RunFinish {
-            at: minutes(5),
-            previous: Some(minutes(-30)),
-        }
+        RunFinish::new(minutes(5), Some(minutes(-30)))
     ));
-    assert!(allows(
-        AlertKind::Failed,
-        RunFinish {
-            at: minutes(5),
-            previous: None,
-        }
+    assert!(allows(AlertKind::Failed, RunFinish::new(minutes(5), None)));
+    assert!(!allows(
+        AlertKind::Finished,
+        RunFinish::new(minutes(9), Some(minutes(5)))
     ));
     assert!(!allows(
         AlertKind::Finished,
-        RunFinish {
-            at: minutes(9),
-            previous: Some(minutes(5)),
-        }
-    ));
-    assert!(!allows(
-        AlertKind::Finished,
-        RunFinish {
-            at: minutes(-1),
-            previous: None,
-        }
+        RunFinish::new(minutes(-1), None)
     ));
     assert!(!preferences.allows(
         AlertKind::Finished,
@@ -148,10 +133,7 @@ fn a_one_time_watch_lets_only_the_first_finish_after_it_through() {
         &[1],
         Some("stub__1__other"),
         None,
-        Some(&RunFinish {
-            at: minutes(5),
-            previous: None,
-        })
+        Some(&RunFinish::new(minutes(5), None))
     ));
 }
 
@@ -170,14 +152,8 @@ fn a_used_one_time_watch_only_lets_its_own_finish_through_even_after_a_restart()
         watch_once: vec![request.clone()],
         ..NotificationPreferences::default()
     };
-    let first = RunFinish {
-        at: minutes(5),
-        previous: None,
-    };
-    let after_restart = RunFinish {
-        at: minutes(40),
-        previous: None,
-    };
+    let first = RunFinish::new(minutes(5), None);
+    let after_restart = RunFinish::new(minutes(40), None);
 
     assert_eq!(stored.fire_once("stub__1__deploy", &first).len(), 1);
     assert!(stored
@@ -199,7 +175,7 @@ fn a_used_one_time_watch_only_lets_its_own_finish_through_even_after_a_restart()
     let allows = |finish: &RunFinish| {
         resent.watch_once[..1]
             .iter()
-            .any(|once| once.matches("stub__1__deploy", finish))
+            .any(|once| once.matches("stub__1__deploy", finish, &resent.branches))
     };
 
     assert!(allows(&first));
@@ -265,4 +241,90 @@ fn branch_selection_limits_known_pipeline_failures_and_recoveries_even_when_watc
         assert!(preferences.allows(kind, &[1], api, Some("dev"), None));
     }
     assert!(preferences.allows(AlertKind::Recovered, &[1], None, None, None));
+}
+
+#[test]
+fn a_one_time_watch_ignores_excluded_branch_finishes_while_respecting_allowed_and_unfiltered_ones()
+{
+    let since = DateTime::parse_from_rfc3339("2026-11-04T10:00:00Z")
+        .unwrap()
+        .with_timezone(&Utc);
+    let minutes = |m: i64| since + chrono::Duration::minutes(m);
+    let main_only = NotificationPreferences {
+        failed: false,
+        recovered: false,
+        branches: vec!["main".into()],
+        watch_once: vec![OnceWatch {
+            pipeline_id: "stub__1__api".into(),
+            since,
+            fired_at: None,
+        }],
+        ..NotificationPreferences::default()
+    };
+    let all_branches = NotificationPreferences {
+        branches: Vec::new(),
+        ..main_only.clone()
+    };
+
+    let after_excluded = RunFinish {
+        at: minutes(5),
+        previous: None,
+        branch_previous: BTreeMap::from([("feature/x".into(), minutes(2))]),
+    };
+    assert!(main_only.allows(
+        AlertKind::Recovered,
+        &[1],
+        Some("stub__1__api"),
+        Some("main"),
+        Some(&after_excluded),
+    ));
+    assert!(!all_branches.allows(
+        AlertKind::Recovered,
+        &[1],
+        Some("stub__1__api"),
+        Some("main"),
+        Some(&after_excluded),
+    ));
+
+    let after_prior_main_and_excluded = RunFinish {
+        at: minutes(5),
+        previous: None,
+        branch_previous: BTreeMap::from([
+            ("main".into(), minutes(-10)),
+            ("feature/x".into(), minutes(2)),
+        ]),
+    };
+    assert!(main_only.allows(
+        AlertKind::Recovered,
+        &[1],
+        Some("stub__1__api"),
+        Some("main"),
+        Some(&after_prior_main_and_excluded),
+    ));
+
+    let after_allowed_main = RunFinish {
+        at: minutes(9),
+        previous: None,
+        branch_previous: BTreeMap::from([("main".into(), minutes(5))]),
+    };
+    assert!(!main_only.allows(
+        AlertKind::Recovered,
+        &[1],
+        Some("stub__1__api"),
+        Some("main"),
+        Some(&after_allowed_main),
+    ));
+
+    let after_unfiltered = RunFinish {
+        at: minutes(9),
+        previous: Some(minutes(4)),
+        branch_previous: BTreeMap::from([("feature/x".into(), minutes(6))]),
+    };
+    assert!(!main_only.allows(
+        AlertKind::Failed,
+        &[1],
+        Some("stub__1__api"),
+        Some("main"),
+        Some(&after_unfiltered),
+    ));
 }

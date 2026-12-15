@@ -1,5 +1,7 @@
 pub mod preferences;
 
+use std::collections::BTreeMap;
+
 use chrono::{
     DateTime,
     Utc,
@@ -64,10 +66,38 @@ impl AlertKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunFinish {
     pub at: DateTime<Utc>,
     pub previous: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub branch_previous: BTreeMap<String, DateTime<Utc>>,
+}
+
+impl RunFinish {
+    pub fn new(at: DateTime<Utc>, previous: Option<DateTime<Utc>>) -> Self {
+        Self {
+            at,
+            previous,
+            branch_previous: BTreeMap::new(),
+        }
+    }
+
+    pub fn previous_for(&self, branches: &[String]) -> Option<DateTime<Utc>> {
+        let branch_max = if branches.is_empty() {
+            self.branch_previous.values().copied().max()
+        } else {
+            branches
+                .iter()
+                .filter_map(|branch| self.branch_previous.get(branch.as_str()).copied())
+                .max()
+        };
+
+        match (self.previous, branch_max) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,13 +109,15 @@ pub struct OnceWatch {
 }
 
 impl OnceWatch {
-    fn matches(&self, pipeline_id: &str, finish: &RunFinish) -> bool {
+    fn matches(&self, pipeline_id: &str, finish: &RunFinish, branches: &[String]) -> bool {
         self.pipeline_id == pipeline_id
             && match self.fired_at {
                 Some(fired_at) => finish.at == fired_at,
                 None => {
                     finish.at >= self.since
-                        && finish.previous.is_none_or(|previous| previous < self.since)
+                        && finish
+                            .previous_for(branches)
+                            .is_none_or(|previous| previous < self.since)
                 }
             }
     }
@@ -153,7 +185,9 @@ impl NotificationPreferences {
             }
             if self.watched_pipelines.iter().any(|watched| watched == id)
                 || finish.is_some_and(|finish| {
-                    self.watch_once.iter().any(|once| once.matches(id, finish))
+                    self.watch_once
+                        .iter()
+                        .any(|once| once.matches(id, finish, &self.branches))
                 })
             {
                 return true;
@@ -181,7 +215,9 @@ impl NotificationPreferences {
     pub fn fire_once(&mut self, pipeline_id: &str, finish: &RunFinish) -> Vec<OnceWatch> {
         self.watch_once
             .iter_mut()
-            .filter(|once| once.fired_at.is_none() && once.matches(pipeline_id, finish))
+            .filter(|once| {
+                once.fired_at.is_none() && once.matches(pipeline_id, finish, &self.branches)
+            })
             .map(|once| {
                 once.fired_at = Some(finish.at);
                 once.clone()

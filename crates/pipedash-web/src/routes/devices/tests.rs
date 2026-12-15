@@ -333,10 +333,7 @@ async fn resending_preferences_keeps_a_used_one_time_watch_used() {
     assert_eq!(
         used.fire_once(
             "stub__1__api",
-            &pipedash_core::domain::RunFinish {
-                at: fired_at,
-                previous: None,
-            }
+            &pipedash_core::domain::RunFinish::new(fired_at, None),
         )
         .len(),
         1
