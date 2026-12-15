@@ -44,6 +44,7 @@ fn a_shown_finish_uses_up_its_one_time_watch_and_the_app_resending_keeps_it_used
         pipedash_core::domain::AlertKind::Finished,
         &[1],
         Some("stub__1__api"),
+        None,
         Some(&RunFinish {
             at: finish.at + chrono::Duration::minutes(30),
             previous: None,

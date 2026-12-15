@@ -58,6 +58,7 @@ export interface WatchOnce {
 }
 
 export type NotificationPreferences = Record<PreferenceKind, boolean> & {
+  branches: string[]
   muted_providers: number[]
   muted_pipelines: string[]
   watched_pipelines: string[]
@@ -83,6 +84,7 @@ export interface HostAlert {
   provider_id: number | null
   provider_ids: number[]
   created_at: string
+  branch?: string | null
   finish?: RunFinish | null
 }
 
@@ -110,6 +112,7 @@ export interface ShownNotification {
   pipeline_id: string | null
   provider_id: number | null
   provider_ids: number[]
+  branch?: string | null
   finish?: RunFinish
   level?: HealthLevel
   link?: AlertLink

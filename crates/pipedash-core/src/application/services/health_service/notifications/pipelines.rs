@@ -143,6 +143,11 @@ impl NotificationState {
             provider_id: Some(pipeline.provider_id),
             provider_ids: vec![pipeline.provider_id],
             kind,
+            branch: if kind.filters_by_branch() {
+                pipeline.branch.clone()
+            } else {
+                None
+            },
             finish: None,
             level: None,
             link: None,

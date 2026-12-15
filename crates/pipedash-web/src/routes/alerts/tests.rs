@@ -53,6 +53,7 @@ fn new_alert(kind: AlertKind, key: &str) -> NewDeviceAlert {
         pipeline_id: Some(key.into()),
         provider_id: Some(7),
         provider_ids: vec![7],
+        branch: None,
         finish: None,
     }
 }

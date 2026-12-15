@@ -66,6 +66,8 @@ pub struct HostAlert {
     pub provider_id: Option<i64>,
     #[serde(default)]
     pub provider_ids: Vec<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
     #[serde(default)]
     pub finish: Option<RunFinish>,
     pub created_at: String,

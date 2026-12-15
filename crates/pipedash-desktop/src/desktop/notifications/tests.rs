@@ -16,6 +16,7 @@ fn host_alert(kind: &str, created_at: &str) -> HostAlert {
         pipeline_id: Some("stub__1__api".to_string()),
         provider_id: Some(7),
         provider_ids: Vec::new(),
+        branch: None,
         finish: None,
         created_at: created_at.to_string(),
     }

@@ -80,7 +80,13 @@ fn alerting(inner: &Inner, prefs: &NotificationPreferences) -> usize {
                 PipelineStatus::Degraded => AlertKind::Degraded,
                 _ => return false,
             };
-            prefs.allows(kind, &[pipeline.provider_id], Some(id), None)
+            prefs.allows(
+                kind,
+                &[pipeline.provider_id],
+                Some(id),
+                pipeline.branch.as_deref(),
+                None,
+            )
         })
         .count()
 }

@@ -258,6 +258,7 @@ async fn factory_reset_clears_alerts_and_push_registrations() {
             pipeline_id: None,
             provider_id: None,
             provider_ids: Vec::new(),
+            branch: None,
             finish: None,
         })
         .await

@@ -23,6 +23,7 @@ fn observed(kind: AlertKind) -> CoreEvent {
                 provider_id: Some(1),
                 provider_ids: vec![1],
                 kind,
+                branch: Some("main".into()),
                 finish: None,
                 level: None,
                 link: None,
@@ -43,6 +44,13 @@ fn an_observed_notification_reaches_the_webview_only_as_what_the_app_copy_admits
     assert_eq!(payload["key"], "pipeline:stub__1__api");
     assert_eq!(payload["tone"], "danger");
     assert!(payload["fired"].is_null());
+    assert_eq!(payload["branch"], "main");
+
+    state.merge_preferences(&NotificationPreferences {
+        branches: vec!["release".into()],
+        ..NotificationPreferences::default()
+    });
+    assert!(admit(&state, &event).is_none());
 
     state.merge_preferences(&NotificationPreferences {
         failed: false,

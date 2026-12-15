@@ -114,6 +114,7 @@ async fn a_device_that_turned_off_an_alert_kind_is_not_pushed_it() {
         pipeline_id: Some("api".into()),
         provider_id: Some(1),
         provider_ids: vec![1],
+        branch: None,
         finish: None,
     };
     let long_run = core
@@ -182,6 +183,7 @@ async fn a_finished_run_is_pushed_only_to_the_device_watching_it() {
             pipeline_id: Some("api".into()),
             provider_id: Some(1),
             provider_ids: vec![1],
+            branch: None,
             finish: None,
         })
         .await
@@ -263,4 +265,67 @@ async fn a_host_sends_nothing_until_its_owner_turns_on_its_default_relay() {
         state.push_relay_url().await.as_deref(),
         Some("https://relay.example.org")
     );
+}
+
+#[tokio::test]
+async fn push_and_single_item_pages_agree_for_devices_on_different_branches() {
+    let host = hosted("alert-push-branches").await;
+    let relay = stub_server().await;
+    let state = relay_on(&host.state, &relay.url).await;
+    subscribed(&state, &["main", "feature/x"]).await;
+    let core = state.core().await.unwrap();
+    let pushes = core.device_pushes().list().await.unwrap();
+    for push in &pushes {
+        core.devices()
+            .set_notification_preferences(
+                &push.device_id,
+                &NotificationPreferences {
+                    branches: vec![push.relay_subscription_id.clone()],
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+    }
+    let service = state.push_service().await.unwrap();
+    for branch in ["feature/x", "main"] {
+        let alert = core
+            .device_alerts()
+            .insert(&NewDeviceAlert {
+                key: "pipeline:api".into(),
+                kind: AlertKind::Failed,
+                title: "api failed".into(),
+                body: String::new(),
+                pipeline_id: Some("api".into()),
+                provider_id: Some(1),
+                provider_ids: vec![1],
+                branch: Some(branch.into()),
+                finish: None,
+            })
+            .await
+            .unwrap();
+        service
+            .push_recorded_alert(&alert.id, alert.seq)
+            .await
+            .unwrap();
+    }
+    let requests = relay.requests();
+    assert_eq!(requests.len(), 2);
+    for push in pushes {
+        let page = core
+            .alert_page(Some(&push.device_id), None, Some(1))
+            .await
+            .unwrap();
+        assert_eq!(page.alerts.len(), 1);
+        let alert = &page.alerts[0].alert;
+        assert_eq!(alert.branch.as_ref(), Some(&push.relay_subscription_id));
+        assert!(requests.contains(&serde_json::json!({
+            "subscription_id": push.relay_subscription_id, "alert_id": alert.id
+        })));
+        let next = core
+            .alert_page(Some(&push.device_id), Some(alert.seq), Some(1))
+            .await
+            .unwrap();
+        assert!(next.alerts.is_empty());
+    }
 }

@@ -53,6 +53,7 @@ test('saved preferences keep what was chosen and drop malformed entries', () => 
       preferences: {
         long_run: false,
         outage: 'no',
+        branches: ['main', 7, 'Release'],
         muted_providers: [3, '4', 1.5],
         muted_pipelines: ['a', 7],
         watched_pipelines: ['w', null],
@@ -71,11 +72,21 @@ test('saved preferences keep what was chosen and drop malformed entries', () => 
   assert.deepEqual(preferences, {
     ...DEFAULT_NOTIFICATION_PREFERENCES,
     long_run: false,
+    branches: ['main', 'Release'],
     muted_providers: [3],
     muted_pipelines: ['a'],
     watched_pipelines: ['w'],
     watch_once: [{ pipeline_id: 'o', since }],
   })
+})
+
+test('older preferences include every branch and branch choices follow the device across hosts', () => {
+  assert.deepEqual(migrateNotificationSettings({ preferences: { failed: false } }, 2).preferences.branches, [])
+  const store = useNotificationStore.getState()
+  store.selectSource('one')
+  store.adoptPreferences({ ...DEFAULT_NOTIFICATION_PREFERENCES, branches: ['main'] })
+  store.selectSource('two')
+  assert.deepEqual(useNotificationStore.getState().preferences.branches, ['main'])
 })
 
 const PIPELINE = 'stub__1__acme/api__ci.yml'

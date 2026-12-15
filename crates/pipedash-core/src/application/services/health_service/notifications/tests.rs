@@ -285,6 +285,7 @@ async fn a_cold_scan_baselines_silently_and_later_failures_notify() {
             provider_id: Some(1),
             provider_ids: vec![1],
             kind: AlertKind::Failed,
+            branch: None,
             finish: found[0].finish,
             level: None,
             link: None,
@@ -477,6 +478,7 @@ fn a_failed_pipeline_notifies_once_when_it_passes_again() {
                 provider_id: Some(1),
                 provider_ids: vec![1],
                 kind: AlertKind::Recovered,
+                branch: None,
                 finish: found[0].finish,
                 level: None,
                 link: None,
@@ -1328,4 +1330,67 @@ fn a_run_stuck_in_the_queue_notifies_once_per_run() {
         "api is waiting in the queue too long · acme/app"
     );
     assert!(again.is_empty());
+}
+
+#[tokio::test]
+async fn live_events_and_background_scans_select_the_same_branch_transitions() {
+    let mut rig = Rig::new();
+    let seed = run(1, "api", PipelineStatus::Success, 0);
+    let stub = rig.stub(1, |stub| stub.returning(vec![seed.clone()]));
+    assert!(rig.scan(&[1]).await.is_empty());
+    let mut state = NotificationState::default();
+    state.seed(&[seed], &[summary(1)]);
+    let mut preferences = NotificationPreferences {
+        branches: vec!["main".into()],
+        ..Default::default()
+    };
+    let mut live = Vec::new();
+    let mut background = Vec::new();
+    for (minute, branch, status) in [
+        (1, "feature/x", PipelineStatus::Failed),
+        (2, "feature/x", PipelineStatus::Success),
+        (3, "main", PipelineStatus::Failed),
+        (4, "main", PipelineStatus::Success),
+        (5, "feature/x", PipelineStatus::Degraded),
+    ] {
+        let mut pipeline = run(1, "api", status, minute);
+        pipeline.branch = Some(branch.into());
+        stub.set_pipelines(vec![pipeline.clone()]);
+        let event = updated(1, vec![pipeline.clone()]);
+        let failed = failed_event(vec![pipeline]);
+        let first = if minute == 1 { &failed } else { &event };
+        let notices = state.observe_event(first);
+        assert_eq!(notices.len(), 1);
+        assert!(state.observe_event(&event).is_empty());
+        assert!(state.observe_event(&failed).is_empty());
+        let notice = notices.into_iter().next().unwrap();
+        assert_eq!(notice.branch.as_deref(), Some(branch));
+        if minute == 5 {
+            assert_eq!(notice.kind, AlertKind::Degraded);
+            assert!(notice.finish.is_none());
+        }
+        let observed = ObservedNotification {
+            id: 1,
+            at: at(minute),
+            notice,
+        };
+        if let Some(shown) = observed.admit(&mut preferences) {
+            live.push((shown.notice.kind, shown.notice.branch));
+        }
+        let scanned = rig.scan(&[1]).await;
+        assert_eq!(scanned.len(), 1);
+        background.extend(
+            wanted_notifications(&preferences, scanned)
+                .into_iter()
+                .map(|n| (n.kind, n.branch)),
+        );
+    }
+    assert_eq!(
+        live,
+        [
+            (AlertKind::Failed, Some("main".into())),
+            (AlertKind::Recovered, Some("main".into())),
+        ]
+    );
+    assert_eq!(background, live);
 }

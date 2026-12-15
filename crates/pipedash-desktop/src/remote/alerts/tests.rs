@@ -41,6 +41,7 @@ async fn record(host: &Host, key: &str, kind: AlertKind) -> i64 {
             pipeline_id: None,
             provider_id: None,
             provider_ids: Vec::new(),
+            branch: None,
             finish: None,
         })
         .await
@@ -134,6 +135,7 @@ fn missed_alert(key: &str, at: i64, kind: &str) -> HostAlert {
         pipeline_id: Some("p".to_string()),
         provider_id: Some(1),
         provider_ids: Vec::new(),
+        branch: None,
         finish: None,
         created_at: chrono::DateTime::from_timestamp(1_700_000_000 + at, 0)
             .unwrap()

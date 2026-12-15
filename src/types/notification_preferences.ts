@@ -1,6 +1,7 @@
 import type { NotificationPreferences, PreferenceKind } from './notifications'
 
 export type PreferenceChange =
+  | { type: 'branches'; branches: string[] }
   | { type: 'kind'; kind: PreferenceKind; enabled: boolean }
   | { type: 'provider_muted'; provider_id: number; muted: boolean }
   | { type: 'pipeline_muted'; pipeline_id: string; muted: boolean }

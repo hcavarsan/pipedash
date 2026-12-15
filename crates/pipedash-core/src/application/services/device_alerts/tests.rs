@@ -105,6 +105,7 @@ async fn the_recorder_prunes_expired_alerts_periodically() {
             pipeline_id: None,
             provider_id: None,
             provider_ids: Vec::new(),
+            branch: None,
             finish: None,
         })
         .await
@@ -297,6 +298,7 @@ async fn a_one_time_watch_is_used_once_even_when_the_server_restarts() {
         AlertKind::Finished,
         &[1],
         Some("stub__1__api"),
+        None,
         first[0].finish.as_ref()
     ));
 }
@@ -347,4 +349,48 @@ async fn every_notice_is_announced_with_a_rising_id_even_without_a_paired_device
     assert!(announced[0].id < announced[1].id);
     assert_eq!(recent.after(announced[0].id), announced[1..]);
     assert_eq!(h.bus.count("alert-recorded"), 0);
+}
+
+#[tokio::test]
+async fn an_excluded_failure_is_stored_without_firing_the_device_watch() {
+    let h = Harness::new().await;
+    let devices = DeviceRepository::new(DatabasePool::Sqlite(h.pool.clone()));
+    let device = PairedDevice::issue("Pixel", "android").0;
+    devices.insert(&device).await.unwrap();
+    let preferences = NotificationPreferences {
+        branches: vec!["main".into()],
+        watch_once: vec![crate::domain::OnceWatch {
+            pipeline_id: "stub__1__api".into(),
+            since: Utc::now() - Duration::minutes(1),
+            fired_at: None,
+        }],
+        ..Default::default()
+    };
+    devices
+        .set_notification_preferences(&device.id, &preferences)
+        .await
+        .unwrap();
+    let mut failure = run(PipelineStatus::Failed, 1);
+    failure.branch = Some("feature/x".into());
+    let mut success = run(PipelineStatus::Success, 2);
+    success.branch = Some("main".into());
+    let alerts = recorded(
+        &h,
+        false,
+        vec![
+            updated(run(PipelineStatus::Success, 0)),
+            updated(failure),
+            updated(success),
+        ],
+    )
+    .await;
+    assert_eq!(alerts.len(), 2);
+    assert!(alerts[0].finish.is_some());
+    assert_eq!(alerts[0].branch.as_deref(), Some("feature/x"));
+    assert_eq!(alerts[1].kind, AlertKind::Recovered);
+    assert_eq!(alerts[1].branch.as_deref(), Some("main"));
+    assert_eq!(
+        devices.notification_preferences().await.unwrap()[&device.id],
+        preferences
+    );
 }

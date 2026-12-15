@@ -39,17 +39,21 @@ fn preferences_filter_by_kind_provider_and_pipeline() {
         ..NotificationPreferences::default()
     };
 
-    assert!(preferences.allows(AlertKind::Failed, &[1], Some("stub__1__web"), None));
-    assert!(!preferences.allows(AlertKind::LongRun, &[1], Some("stub__1__web"), None));
-    assert!(!preferences.allows(AlertKind::Failed, &[1], Some("stub__1__api"), None));
-    assert!(!preferences.allows(AlertKind::Outage, &[2], None, None));
-    assert!(preferences.allows(AlertKind::Outage, &[2, 3], None, None));
-    assert!(preferences.allows(AlertKind::Outage, &[3], None, None));
-    assert!(preferences.allows(AlertKind::Outage, &[], None, None));
-    assert!(preferences.allows(AlertKind::Test, &[2], Some("stub__1__api"), None));
-    assert!(preferences
-        .kinds_only()
-        .allows(AlertKind::Failed, &[2], Some("stub__1__api"), None));
+    assert!(preferences.allows(AlertKind::Failed, &[1], Some("stub__1__web"), None, None));
+    assert!(!preferences.allows(AlertKind::LongRun, &[1], Some("stub__1__web"), None, None));
+    assert!(!preferences.allows(AlertKind::Failed, &[1], Some("stub__1__api"), None, None));
+    assert!(!preferences.allows(AlertKind::Outage, &[2], None, None, None));
+    assert!(preferences.allows(AlertKind::Outage, &[2, 3], None, None, None));
+    assert!(preferences.allows(AlertKind::Outage, &[3], None, None, None));
+    assert!(preferences.allows(AlertKind::Outage, &[], None, None, None));
+    assert!(preferences.allows(AlertKind::Test, &[2], Some("stub__1__api"), None, None));
+    assert!(preferences.kinds_only().allows(
+        AlertKind::Failed,
+        &[2],
+        Some("stub__1__api"),
+        None,
+        None
+    ));
 }
 
 #[test]
@@ -65,14 +69,23 @@ fn a_watched_pipeline_beats_provider_mutes_and_switches_but_not_its_own_mute() {
     let watched = Some("stub__2__api");
 
     for kind in [AlertKind::Failed, AlertKind::LongRun, AlertKind::Finished] {
-        assert!(preferences.allows(kind, &[2], watched, None), "{kind:?}");
+        assert!(
+            preferences.allows(kind, &[2], watched, None, None),
+            "{kind:?}"
+        );
     }
-    assert!(!preferences.allows(AlertKind::Finished, &[1], Some("stub__1__web"), None));
-    assert!(!preferences.allows(AlertKind::Finished, &[], None, None));
-    assert!(!preferences.allows(AlertKind::Finished, &[2], Some("stub__2__muted"), None));
+    assert!(!preferences.allows(AlertKind::Finished, &[1], Some("stub__1__web"), None, None));
+    assert!(!preferences.allows(AlertKind::Finished, &[], None, None, None));
+    assert!(!preferences.allows(
+        AlertKind::Finished,
+        &[2],
+        Some("stub__2__muted"),
+        None,
+        None
+    ));
     assert!(!preferences
         .kinds_only()
-        .allows(AlertKind::Finished, &[2], watched, None));
+        .allows(AlertKind::Finished, &[2], watched, None, None));
 }
 
 #[test]
@@ -92,7 +105,7 @@ fn a_one_time_watch_lets_only_the_first_finish_after_it_through() {
         ..NotificationPreferences::default()
     };
     let allows = |kind, finish: RunFinish| {
-        preferences.allows(kind, &[1], Some("stub__1__deploy"), Some(&finish))
+        preferences.allows(kind, &[1], Some("stub__1__deploy"), None, Some(&finish))
     };
 
     assert!(allows(
@@ -123,11 +136,18 @@ fn a_one_time_watch_lets_only_the_first_finish_after_it_through() {
             previous: None,
         }
     ));
-    assert!(!preferences.allows(AlertKind::Finished, &[1], Some("stub__1__deploy"), None));
+    assert!(!preferences.allows(
+        AlertKind::Finished,
+        &[1],
+        Some("stub__1__deploy"),
+        None,
+        None
+    ));
     assert!(!preferences.allows(
         AlertKind::Finished,
         &[1],
         Some("stub__1__other"),
+        None,
         Some(&RunFinish {
             at: minutes(5),
             previous: None,
@@ -207,4 +227,42 @@ fn alert_ids_are_32_hex_characters() {
     assert_eq!(id.len(), 32);
     assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
     assert_ne!(id, new_alert_id());
+}
+
+#[test]
+fn branch_selection_limits_known_pipeline_failures_and_recoveries_even_when_watched() {
+    let preferences = NotificationPreferences {
+        branches: vec!["main".into(), "release".into()],
+        watched_pipelines: vec!["api".into()],
+        quiet_pipelines: vec!["api".into()],
+        muted_pipelines: vec!["other".into()],
+        ..Default::default()
+    };
+    let api = Some("api");
+    for kind in [AlertKind::Failed, AlertKind::Degraded, AlertKind::Recovered] {
+        for branch in [Some("main"), Some("release"), None, Some(" ")] {
+            assert!(preferences.allows(kind, &[1], api, branch, None));
+        }
+        assert!(!preferences.allows(kind, &[1], api, Some("Main"), None));
+        assert!(!preferences.allows(kind, &[1], Some("other"), Some("main"), None));
+        assert!(!preferences
+            .kinds_only()
+            .allows(kind, &[], None, Some("feature/x"), None));
+        assert!(NotificationPreferences::default().allows(
+            kind,
+            &[1],
+            api,
+            Some("feature/x"),
+            None
+        ));
+    }
+    for kind in [
+        AlertKind::Finished,
+        AlertKind::LongRun,
+        AlertKind::StuckQueue,
+        AlertKind::Quiet,
+    ] {
+        assert!(preferences.allows(kind, &[1], api, Some("dev"), None));
+    }
+    assert!(preferences.allows(AlertKind::Recovered, &[1], None, None, None));
 }
