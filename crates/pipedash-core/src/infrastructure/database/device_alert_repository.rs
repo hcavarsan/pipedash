@@ -28,11 +28,12 @@ type Row = (
     Option<i64>,
     Option<String>,
     Option<String>,
+    Option<String>,
     DateTime<Utc>,
 );
 
 const COLUMNS: &str = "seq, id, alert_key, kind, title, body, pipeline_id, provider_id, \
-                       provider_ids, finish, created_at";
+                       provider_ids, branch, finish, created_at";
 const RETENTION_DAYS: i64 = 7;
 const MAX_ROWS: i64 = 500;
 
@@ -48,6 +49,7 @@ macro_rules! insert_with_seq {
             .bind($alert.pipeline_id.as_deref())
             .bind($alert.provider_id)
             .bind(provider_ids_json(&$alert.provider_ids))
+            .bind($alert.branch.as_deref())
             .bind(finish_json($alert.finish.as_ref()))
             .bind($alert.created_at)
             .execute($executor)
@@ -79,6 +81,7 @@ fn alert(row: Row) -> DomainResult<DeviceAlert> {
         pipeline_id,
         provider_id,
         provider_ids,
+        branch,
         finish,
         created_at,
     ) = row;
@@ -99,6 +102,7 @@ fn alert(row: Row) -> DomainResult<DeviceAlert> {
         pipeline_id,
         provider_id,
         provider_ids,
+        branch,
         finish,
         created_at,
     })
@@ -119,9 +123,9 @@ impl DeviceAlertRepository {
 
     pub async fn insert(&self, input: &NewDeviceAlert) -> DomainResult<DeviceAlert> {
         let sql = format!(
-            "INSERT INTO device_alerts (id, alert_key, kind, title, body, pipeline_id, provider_id, provider_ids, finish, created_at)
+            "INSERT INTO device_alerts (id, alert_key, kind, title, body, pipeline_id, provider_id, provider_ids, branch, finish, created_at)
              VALUES ({}) RETURNING {COLUMNS}",
-            self.pool.placeholders(10)
+            self.pool.placeholders(11)
         );
         let id = new_alert_id();
         let row = on_pool!(&self.pool, p => sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(sql))
@@ -133,6 +137,7 @@ impl DeviceAlertRepository {
             .bind(input.pipeline_id.as_deref())
             .bind(input.provider_id)
             .bind(provider_ids_json(&input.provider_ids))
+            .bind(input.branch.as_deref())
             .bind(finish_json(input.finish.as_ref()))
             .bind(Utc::now().trunc_subsecs(6))
             .fetch_one(p)
@@ -221,7 +226,7 @@ impl DeviceAlertRepository {
     pub async fn import(&self, imported: &[DeviceAlert]) -> DomainResult<()> {
         let sql = format!(
             "INSERT INTO device_alerts ({COLUMNS}) VALUES ({}) ON CONFLICT DO NOTHING",
-            self.pool.placeholders(11)
+            self.pool.placeholders(12)
         );
         for alert in imported {
             on_pool!(&self.pool, p => insert_with_seq!(sql, alert, p)).map_err(db_err)?;
@@ -254,7 +259,7 @@ impl DeviceAlertRepository {
         );
         let insert = format!(
             "INSERT INTO device_alerts ({COLUMNS}) VALUES ({})",
-            self.pool.placeholders(11)
+            self.pool.placeholders(12)
         );
 
         on_pool!(&self.pool, p => async {

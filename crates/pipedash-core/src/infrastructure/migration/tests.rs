@@ -609,6 +609,7 @@ async fn device_alerts_and_push_registrations_follow_a_storage_migration() {
             pipeline_id: pipeline_id.map(str::to_string),
             provider_id: Some(provider_id),
             provider_ids: vec![provider_id],
+            branch: None,
             finish: None,
         };
     let alerts = DeviceAlertRepository::new(manager.database_pool());
@@ -787,6 +788,7 @@ async fn a_storage_migration_keeps_the_target_alerts_unless_the_target_is_cleane
         pipeline_id: None,
         provider_id: None,
         provider_ids: Vec::new(),
+        branch: None,
         finish: None,
     };
     let manager = StorageManager::from_config(source, false).await.unwrap();

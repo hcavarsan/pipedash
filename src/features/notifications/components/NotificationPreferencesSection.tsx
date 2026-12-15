@@ -1,5 +1,5 @@
-import { Card, Stack, Text } from '@mantine/core'
-import { Fragment, type ReactNode } from 'react'
+import { Card, Stack, TagsInput, Text } from '@mantine/core'
+import { Fragment, type ReactNode, useState } from 'react'
 
 import { ErrorState } from '../../../components/common/ErrorState'
 import { LoadingState } from '../../../components/common/LoadingState'
@@ -9,6 +9,7 @@ import { useMobileShell } from '../../../hooks/useIsMobile'
 import { useProviders } from '../../../queries/useProvidersQueries'
 import { PREFERENCE_KINDS, useNotificationStore } from '../../../stores/notificationStore'
 import { type PipelinePreference, usePipelinePreferences } from '../hooks/usePipelinePreferences'
+import { changePreference } from '../queries/changePreference'
 import { PipelinePreferenceRow } from './PipelinePreferenceRow'
 import { KindSwitch, ProviderSwitch } from './PreferenceSwitches'
 import { QueueLimitInput } from './QueueLimitInput'
@@ -18,7 +19,7 @@ const KINDS_NOTE =
 const PROVIDERS_NOTE = 'Turn off a provider to stop all of its notifications, except for pipelines you watch.'
 const MUTED_EMPTY = 'To mute a pipeline, open its menu and choose Mute notifications.'
 const WATCHED_EMPTY =
-  'To watch a pipeline, open its menu and choose Watch all runs, or Notify when this run finishes for a single run. Watched pipelines notify you about every finished run, even when its alert type or provider is turned off.'
+  'To watch a pipeline, open its menu and choose Watch all runs, or Notify when this run finishes for a single run. Watches override alert type and provider switches. Branch filters still apply.'
 
 interface NotificationPreferencesSectionProps {
   hostNote?: string | undefined
@@ -52,6 +53,7 @@ function NoneRow(): ReactNode {
 export function NotificationPreferencesSection({ hostNote }: NotificationPreferencesSectionProps): ReactNode {
   const mobileShell = useMobileShell()
   const preferences = useNotificationStore((state) => state.preferences)
+  const [draft, setDraft] = useState<string[] | null>(null)
   const providersQuery = useProviders()
   const providers = providersQuery.data ?? []
   const { muted, watching, lookup } = usePipelinePreferences()
@@ -89,6 +91,25 @@ export function NotificationPreferencesSection({ hostNote }: NotificationPrefere
       {kind === 'stuck_queue' && <QueueLimitInput mobileShell={mobileShell} />}
     </Fragment>
   ))
+  const branches = draft ?? preferences.branches
+  const branchInput = (
+    <TagsInput
+      label="Branches"
+      description="Filter pipeline failures, degraded workloads and recoveries. Leave empty to include all branches."
+      placeholder={branches.length ? '' : 'Enter a branch name'}
+      clearable
+      clearButtonProps={{ 'aria-label': 'Clear branches', 'aria-hidden': false, tabIndex: 0 }}
+      allowDuplicates
+      value={branches}
+      onChange={(next) => {
+        setDraft(next)
+        void changePreference({ type: 'branches', branches: next }).finally(() => {
+          setDraft((current) => (current === next ? null : current))
+        })
+      }}
+      p={mobileShell ? 'md' : 0}
+    />
+  )
   const providerSwitches = providers.map((provider) => (
     <ProviderSwitch
       key={provider.id}
@@ -103,6 +124,7 @@ export function NotificationPreferencesSection({ hostNote }: NotificationPrefere
       <>
         <IosGroup header="Notify me about" footer={kindsNote}>
           {kindSwitches}
+          {branchInput}
         </IosGroup>
 
         {providersState}
@@ -139,6 +161,7 @@ export function NotificationPreferencesSection({ hostNote }: NotificationPrefere
         <Stack gap="md">
           <SectionHeading title="Notify me about" description={kindsNote} />
           {kindSwitches}
+          {branchInput}
         </Stack>
       </Card>
 

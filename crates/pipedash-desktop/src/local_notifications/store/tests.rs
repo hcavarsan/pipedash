@@ -23,12 +23,9 @@ fn a_shown_finish_uses_up_its_one_time_watch_and_the_app_resending_keeps_it_used
         ..NotificationPreferences::default()
     };
     write(PREFERENCES, &from_app).unwrap();
-    let finish = RunFinish {
-        at: request.since + chrono::Duration::minutes(1),
-        previous: None,
-    };
+    let finish = RunFinish::new(request.since + chrono::Duration::minutes(1), None);
 
-    fire_once(&[("stub__1__api".into(), finish)]).unwrap();
+    fire_once(&[("stub__1__api".into(), finish.clone())]).unwrap();
     let (resent, changed) = merge_preferences(&from_app).unwrap();
 
     assert!(!changed);
@@ -44,10 +41,11 @@ fn a_shown_finish_uses_up_its_one_time_watch_and_the_app_resending_keeps_it_used
         pipedash_core::domain::AlertKind::Finished,
         &[1],
         Some("stub__1__api"),
-        Some(&RunFinish {
-            at: finish.at + chrono::Duration::minutes(30),
-            previous: None,
-        })
+        None,
+        Some(&RunFinish::new(
+            finish.at + chrono::Duration::minutes(30),
+            None,
+        ))
     ));
 }
 

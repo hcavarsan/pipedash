@@ -746,6 +746,7 @@ async fn the_raw_notification_event_is_never_sent_and_needs_a_core() {
         provider_id: Some(1),
         provider_ids: vec![1],
         kind: pipedash_core::domain::AlertKind::Failed,
+        branch: None,
         finish: None,
         level: None,
         link: None,

@@ -95,7 +95,7 @@ pub(crate) fn run(data_dir: &Path) -> Vec<LocalNotification> {
     let shown = wanted_notifications(&preferences, notices);
     let finishes: Vec<_> = shown
         .iter()
-        .filter_map(|notice| notice.pipeline_id.clone().zip(notice.finish))
+        .filter_map(|notice| notice.pipeline_id.clone().zip(notice.finish.clone()))
         .collect();
     if !finishes.is_empty() {
         let _sync = PREFERENCES_SYNC.blocking_lock();

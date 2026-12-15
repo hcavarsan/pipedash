@@ -344,7 +344,7 @@ fn the_wire_format_is_tagged_and_snake_case() {
 fn a_quiet_alert_reaches_only_pipelines_that_asked_for_it_and_never_a_muted_one() {
     let mut preferences = NotificationPreferences::default();
     let quiet_allowed = |preferences: &NotificationPreferences, id: &str| {
-        preferences.allows(AlertKind::Quiet, &[1], Some(id), None)
+        preferences.allows(AlertKind::Quiet, &[1], Some(id), None, None)
     };
     assert!(!quiet_allowed(&preferences, PIPELINE));
 
@@ -370,4 +370,26 @@ fn a_quiet_alert_reaches_only_pipelines_that_asked_for_it_and_never_a_muted_one(
         now(),
     )
     .is_err());
+}
+
+#[test]
+fn branch_changes_trim_and_deduplicate_exact_names_in_order() {
+    let mut preferences = NotificationPreferences::default();
+    apply(
+        &mut preferences,
+        PreferenceChange::Branches {
+            branches: [" main ", "  ", "Main", "release/x", "main"]
+                .map(String::from)
+                .to_vec(),
+        },
+    );
+    assert_eq!(
+        preferences.kinds_only().branches,
+        ["main", "Main", "release/x"]
+    );
+    apply(
+        &mut preferences,
+        PreferenceChange::Branches { branches: vec![] },
+    );
+    assert_eq!(preferences, NotificationPreferences::default());
 }

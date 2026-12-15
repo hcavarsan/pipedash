@@ -60,14 +60,10 @@ async fn shown_after(
         let page = alerts.after(cursor, limit).await?;
         let exhausted = page.len() < size;
         cursor = page.last().map_or(cursor, |alert| alert.seq);
-        shown.extend(page.into_iter().filter(|alert| {
-            preferences.allows(
-                alert.kind,
-                &alert.affected_providers(),
-                alert.pipeline_id.as_deref(),
-                alert.finish.as_ref(),
-            )
-        }));
+        shown.extend(
+            page.into_iter()
+                .filter(|alert| alert.allowed_by(preferences)),
+        );
         if exhausted || shown.len() >= size {
             shown.truncate(size);
             return Ok(shown);

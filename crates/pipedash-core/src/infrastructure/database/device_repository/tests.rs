@@ -81,10 +81,7 @@ async fn a_change_saved_between_read_and_write_is_kept_and_reapplied() {
         since: Utc::now(),
         fired_at: None,
     };
-    let finish = crate::domain::RunFinish {
-        at: request.since + chrono::Duration::minutes(1),
-        previous: None,
-    };
+    let finish = crate::domain::RunFinish::new(request.since + chrono::Duration::minutes(1), None);
     let incoming = NotificationPreferences {
         outage: false,
         watch_once: vec![request],

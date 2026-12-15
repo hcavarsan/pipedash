@@ -13,6 +13,7 @@ fn alert(seq: i64, key: &str, kind: &str) -> HostAlert {
         pipeline_id: Some("p1".to_owned()),
         provider_id: Some(3),
         provider_ids: Vec::new(),
+        branch: None,
         finish: None,
         created_at: "2026-11-03T00:00:00Z".to_owned(),
     }
@@ -27,6 +28,7 @@ fn notice(key: &str) -> LocalNotification {
         provider_id: None,
         provider_ids: Vec::new(),
         kind: AlertKind::Failed,
+        branch: None,
         finish: None,
         level: None,
         link: None,
@@ -204,6 +206,7 @@ async fn undelivered_push_alerts_are_delivered_in_pages_until_the_host_reports_n
                 pipeline_id: None,
                 provider_id: None,
                 provider_ids: Vec::new(),
+                branch: None,
                 finish: None,
             })
             .await
@@ -236,4 +239,13 @@ async fn undelivered_push_alerts_are_delivered_in_pages_until_the_host_reports_n
             undelivered_after: None
         })
     );
+}
+
+#[test]
+fn standalone_alerts_keep_the_branch_without_the_host_pipeline_id() {
+    let mut failure = alert(1, "pipeline:api", "failed");
+    failure.branch = Some("feature/x".into());
+    let notice = host_notice(failure, true);
+    assert_eq!(notice.pipeline_id, None);
+    assert_eq!(notice.branch.as_deref(), Some("feature/x"));
 }

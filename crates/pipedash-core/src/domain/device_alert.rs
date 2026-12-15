@@ -1,5 +1,7 @@
 pub mod preferences;
 
+use std::collections::BTreeMap;
+
 use chrono::{
     DateTime,
     Utc,
@@ -55,15 +57,47 @@ impl AlertKind {
         })
     }
 
+    pub(crate) fn filters_by_branch(self) -> bool {
+        matches!(self, Self::Failed | Self::Degraded | Self::Recovered)
+    }
+
     pub fn tone(self) -> &'static str {
         CenterTone::from(self).as_str()
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunFinish {
     pub at: DateTime<Utc>,
     pub previous: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub branch_previous: BTreeMap<String, DateTime<Utc>>,
+}
+
+impl RunFinish {
+    pub fn new(at: DateTime<Utc>, previous: Option<DateTime<Utc>>) -> Self {
+        Self {
+            at,
+            previous,
+            branch_previous: BTreeMap::new(),
+        }
+    }
+
+    pub fn previous_for(&self, branches: &[String]) -> Option<DateTime<Utc>> {
+        let branch_max = if branches.is_empty() {
+            self.branch_previous.values().copied().max()
+        } else {
+            branches
+                .iter()
+                .filter_map(|branch| self.branch_previous.get(branch.as_str()).copied())
+                .max()
+        };
+
+        match (self.previous, branch_max) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,13 +109,15 @@ pub struct OnceWatch {
 }
 
 impl OnceWatch {
-    fn matches(&self, pipeline_id: &str, finish: &RunFinish) -> bool {
+    fn matches(&self, pipeline_id: &str, finish: &RunFinish, branches: &[String]) -> bool {
         self.pipeline_id == pipeline_id
             && match self.fired_at {
                 Some(fired_at) => finish.at == fired_at,
                 None => {
                     finish.at >= self.since
-                        && finish.previous.is_none_or(|previous| previous < self.since)
+                        && finish
+                            .previous_for(branches)
+                            .is_none_or(|previous| previous < self.since)
                 }
             }
     }
@@ -100,6 +136,7 @@ pub struct NotificationPreferences {
     pub stuck_queue: bool,
     pub outage: bool,
     pub recovered: bool,
+    pub branches: Vec<String>,
     pub muted_providers: Vec<i64>,
     pub muted_pipelines: Vec<String>,
     pub watched_pipelines: Vec<String>,
@@ -116,6 +153,7 @@ impl Default for NotificationPreferences {
             stuck_queue: true,
             outage: true,
             recovered: true,
+            branches: Vec::new(),
             muted_providers: Vec::new(),
             muted_pipelines: Vec::new(),
             watched_pipelines: Vec::new(),
@@ -128,8 +166,16 @@ impl Default for NotificationPreferences {
 impl NotificationPreferences {
     pub fn allows(
         &self, kind: AlertKind, provider_ids: &[i64], pipeline_id: Option<&str>,
-        finish: Option<&RunFinish>,
+        branch: Option<&str>, finish: Option<&RunFinish>,
     ) -> bool {
+        if kind.filters_by_branch()
+            && !self.branches.is_empty()
+            && branch.map(str::trim).is_some_and(|name| {
+                !name.is_empty() && !self.branches.iter().any(|selected| selected == name)
+            })
+        {
+            return false;
+        }
         if let Some(id) = pipeline_id {
             if kind != AlertKind::Test && self.muted_pipelines.iter().any(|muted| muted == id) {
                 return false;
@@ -139,7 +185,9 @@ impl NotificationPreferences {
             }
             if self.watched_pipelines.iter().any(|watched| watched == id)
                 || finish.is_some_and(|finish| {
-                    self.watch_once.iter().any(|once| once.matches(id, finish))
+                    self.watch_once
+                        .iter()
+                        .any(|once| once.matches(id, finish, &self.branches))
                 })
             {
                 return true;
@@ -167,7 +215,9 @@ impl NotificationPreferences {
     pub fn fire_once(&mut self, pipeline_id: &str, finish: &RunFinish) -> Vec<OnceWatch> {
         self.watch_once
             .iter_mut()
-            .filter(|once| once.fired_at.is_none() && once.matches(pipeline_id, finish))
+            .filter(|once| {
+                once.fired_at.is_none() && once.matches(pipeline_id, finish, &self.branches)
+            })
             .map(|once| {
                 once.fired_at = Some(finish.at);
                 once.clone()
@@ -220,11 +270,23 @@ pub struct DeviceAlert {
     #[serde(default)]
     pub provider_ids: Vec<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finish: Option<RunFinish>,
     pub created_at: DateTime<Utc>,
 }
 
 impl DeviceAlert {
+    pub(crate) fn allowed_by(&self, preferences: &NotificationPreferences) -> bool {
+        preferences.allows(
+            self.kind,
+            &self.affected_providers(),
+            self.pipeline_id.as_deref(),
+            self.branch.as_deref(),
+            self.finish.as_ref(),
+        )
+    }
+
     pub fn affected_providers(&self) -> Vec<i64> {
         if self.provider_ids.is_empty() {
             self.provider_id.into_iter().collect()
@@ -243,6 +305,7 @@ pub struct NewDeviceAlert {
     pub pipeline_id: Option<String>,
     pub provider_id: Option<i64>,
     pub provider_ids: Vec<i64>,
+    pub branch: Option<String>,
     pub finish: Option<RunFinish>,
 }
 

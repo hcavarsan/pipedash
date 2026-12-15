@@ -36,6 +36,7 @@ fn observed(
             provider_id: Some(1),
             provider_ids: vec![1],
             kind,
+            branch: None,
             finish,
             level: None,
             link: None,
@@ -80,16 +81,13 @@ fn the_app_copy_decides_what_is_shown_and_uses_a_one_time_watch_once() {
         .admit(&observed(1, AlertKind::Failed, "stub__1__web", None))
         .is_none());
 
-    let finish = RunFinish {
-        at: request.since + Span::minutes(1),
-        previous: None,
-    };
+    let finish = RunFinish::new(request.since + Span::minutes(1), None);
     let shown = state
         .admit(&observed(
             2,
             AlertKind::Finished,
             "stub__1__api",
-            Some(finish),
+            Some(finish.clone()),
         ))
         .unwrap();
     let used = OnceWatch {
@@ -122,7 +120,7 @@ fn the_server_answer_lists_used_watches_and_anything_else_is_a_failed_send() {
 }
 
 #[tokio::test]
-async fn a_standalone_alert_host_only_gets_the_alert_kinds() {
+async fn a_standalone_alert_host_only_gets_the_alert_kinds_and_branches() {
     let host = crate::remote::test_host::start_host().await;
     let code = pipedash_web::pairing::create_pairing(&host.state, &host.url.url)
         .unwrap()
@@ -132,6 +130,7 @@ async fn a_standalone_alert_host_only_gets_the_alert_kinds() {
         .unwrap();
     let local = NotificationPreferences {
         long_run: false,
+        branches: vec!["main".into()],
         muted_providers: vec![1],
         muted_pipelines: vec!["stub__1__web".into()],
         watched_pipelines: vec!["stub__1__api".into()],
@@ -149,5 +148,6 @@ async fn a_standalone_alert_host_only_gets_the_alert_kinds() {
         .unwrap()
         .preferences;
     assert_eq!(saved, local.kinds_only());
+    assert_eq!(saved.branches, ["main"]);
     assert!(!saved.long_run);
 }

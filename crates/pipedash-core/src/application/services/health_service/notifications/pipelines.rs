@@ -1,5 +1,10 @@
 use std::collections::BTreeMap;
 
+use chrono::{
+    DateTime,
+    Utc,
+};
+
 use super::{
     LocalNotification,
     NotificationState,
@@ -14,6 +19,7 @@ use crate::domain::{
 };
 
 pub(super) const STUCK_QUEUE_EVENT: &str = "is waiting in the queue too long";
+const MAX_BRANCH_FINISHES: usize = 64;
 
 impl NotificationState {
     pub(super) fn observe_pipelines(
@@ -25,27 +31,31 @@ impl NotificationState {
         for pipeline in pipelines {
             let old = previous.get(&pipeline.id);
             let finish = old.and_then(|old| old.finish_of(pipeline));
-            let mark = next_mark(pipeline, old, finish);
+            let mut finish_branch = None;
             if let Some(old) = old {
                 let awaiting_success = old.awaiting_success || old.status == PipelineStatus::Failed;
                 let recovered = awaiting_success && pipeline.status == PipelineStatus::Success;
                 let needs_attention = pipeline.status.needs_attention()
                     && (old.status != pipeline.status || old.last_run != pipeline.last_run);
                 if needs_attention {
-                    found.push(LocalNotification {
-                        finish,
+                    let notice = LocalNotification {
+                        finish: finish.clone(),
                         ..self.pipeline_notice(
                             pipeline,
                             attention_event(pipeline),
                             attention_kind(pipeline),
                         )
-                    });
+                    };
+                    finish_branch = notice.branch.clone();
+                    found.push(notice);
                 } else if recovered {
-                    found.push(LocalNotification {
-                        finish,
+                    let notice = LocalNotification {
+                        finish: finish.clone(),
                         ..self.pipeline_notice(pipeline, "passed again", AlertKind::Recovered)
-                    });
-                } else if let Some(finish) = finish {
+                    };
+                    finish_branch = notice.branch.clone();
+                    found.push(notice);
+                } else if let Some(finish) = finish.clone() {
                     found.push(LocalNotification {
                         finish: Some(finish),
                         ..self.pipeline_notice(
@@ -76,6 +86,7 @@ impl NotificationState {
                     found.push(self.quiet_notice(pipeline, cadence.usual_gap_seconds));
                 }
             }
+            let mark = next_mark(pipeline, old, finish.as_ref(), finish_branch.as_deref());
             next.insert(pipeline.id.clone(), mark);
         }
         if !next.is_empty() {
@@ -91,23 +102,30 @@ impl NotificationState {
             .iter()
             .filter(|pipeline| pipeline.status.needs_attention())
         {
-            let marks = self.pipelines.entry(pipeline.provider_id).or_default();
-            let old = marks.get(&pipeline.id);
+            let old = self
+                .pipelines
+                .get(&pipeline.provider_id)
+                .and_then(|marks| marks.get(&pipeline.id));
             let handled = old.is_some_and(|old| {
                 old.status == pipeline.status && old.last_run == pipeline.last_run
             });
             let finish = old.and_then(|old| old.finish_of(pipeline));
-            let mark = next_mark(pipeline, old, finish);
-            marks.insert(pipeline.id.clone(), mark);
-            if !handled {
-                found.push(LocalNotification {
-                    finish,
-                    ..self.pipeline_notice(
-                        pipeline,
-                        attention_event(pipeline),
-                        attention_kind(pipeline),
-                    )
-                });
+            let notice = (!handled).then(|| LocalNotification {
+                finish: finish.clone(),
+                ..self.pipeline_notice(
+                    pipeline,
+                    attention_event(pipeline),
+                    attention_kind(pipeline),
+                )
+            });
+            let finish_branch = notice.as_ref().and_then(|notice| notice.branch.clone());
+            let mark = next_mark(pipeline, old, finish.as_ref(), finish_branch.as_deref());
+            self.pipelines
+                .entry(pipeline.provider_id)
+                .or_default()
+                .insert(pipeline.id.clone(), mark);
+            if let Some(notice) = notice {
+                found.push(notice);
             }
         }
 
@@ -143,6 +161,11 @@ impl NotificationState {
             provider_id: Some(pipeline.provider_id),
             provider_ids: vec![pipeline.provider_id],
             kind,
+            branch: if kind.filters_by_branch() {
+                pipeline.branch.clone()
+            } else {
+                None
+            },
             finish: None,
             level: None,
             link: None,
@@ -200,13 +223,18 @@ fn every(seconds: i64) -> String {
 }
 
 fn next_mark(
-    pipeline: &Pipeline, previous: Option<&PipelineMark>, finish: Option<RunFinish>,
+    pipeline: &Pipeline, previous: Option<&PipelineMark>, finish: Option<&RunFinish>,
+    finish_branch: Option<&str>,
 ) -> PipelineMark {
     let mut mark = PipelineMark::of(pipeline);
     let Some(old) = previous else {
         return mark;
     };
-    mark.finished_at = finish.map(|finish| finish.at).or(old.finished_at);
+    mark.finished_at = old.finished_at;
+    mark.branch_finished_at = old.branch_finished_at.clone();
+    if let Some(finish) = finish {
+        record_finish(&mut mark, finish.at, finish_branch);
+    }
     if pipeline.status != PipelineStatus::Success {
         mark.awaiting_success |= old.awaiting_success || old.status == PipelineStatus::Failed;
     }
@@ -222,4 +250,33 @@ fn next_mark(
     }
 
     mark
+}
+
+fn record_finish(mark: &mut PipelineMark, at: DateTime<Utc>, branch: Option<&str>) {
+    match branch.map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) => {
+            if mark.finished_at.is_some_and(|unfiltered| at <= unfiltered) {
+                return;
+            }
+            mark.branch_finished_at
+                .entry(name.to_owned())
+                .and_modify(|ts| *ts = (*ts).max(at))
+                .or_insert(at);
+            if mark.branch_finished_at.len() > MAX_BRANCH_FINISHES {
+                if let Some(oldest) = mark
+                    .branch_finished_at
+                    .iter()
+                    .min_by_key(|(_, ts)| **ts)
+                    .map(|(branch, _)| branch.clone())
+                {
+                    mark.branch_finished_at.remove(&oldest);
+                }
+            }
+        }
+        None => {
+            let latest = mark.finished_at.map_or(at, |prev| prev.max(at));
+            mark.finished_at = Some(latest);
+            mark.branch_finished_at.retain(|_, ts| *ts > latest);
+        }
+    }
 }

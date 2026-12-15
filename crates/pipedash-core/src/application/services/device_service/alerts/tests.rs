@@ -17,6 +17,7 @@ fn new_alert(kind: AlertKind, key: &str) -> NewDeviceAlert {
         pipeline_id: None,
         provider_id: None,
         provider_ids: Vec::new(),
+        branch: None,
         finish: None,
     }
 }

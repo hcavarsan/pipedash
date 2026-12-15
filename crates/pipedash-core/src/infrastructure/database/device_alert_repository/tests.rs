@@ -23,6 +23,7 @@ fn new_alert(key: &str, kind: AlertKind) -> NewDeviceAlert {
         pipeline_id: Some(key.to_string()),
         provider_id: Some(7),
         provider_ids: vec![7],
+        branch: None,
         finish: None,
     }
 }
@@ -150,12 +151,13 @@ async fn assert_import_keeps_sequence(
     source.delete_all().await.unwrap();
     target.delete_all().await.unwrap();
     for key in ["a", "b", "c"] {
-        source
-            .insert(&new_alert(key, AlertKind::Failed))
-            .await
-            .unwrap();
+        let mut alert = new_alert(key, AlertKind::Failed);
+        alert.branch = (key == "b").then(|| "release/x".into());
+        source.insert(&alert).await.unwrap();
     }
     let exported = source.list().await.unwrap();
+    assert_eq!(exported[0].branch, None);
+    assert_eq!(exported[1].branch.as_deref(), Some("release/x"));
 
     target.import(&exported).await.unwrap();
     target.import(&exported).await.unwrap();
@@ -198,6 +200,7 @@ fn stored(seq: i64, id: &str) -> DeviceAlert {
         pipeline_id: None,
         provider_id: None,
         provider_ids: Vec::new(),
+        branch: None,
         finish: None,
         created_at: chrono::SubsecRound::trunc_subsecs(Utc::now(), 0),
     }
@@ -243,8 +246,10 @@ async fn assert_merge_moves_colliding_target_alerts(target: &DeviceAlertReposito
         .await
         .unwrap();
 
+    let mut failure = stored(2, "s2");
+    failure.branch = Some("main".into());
     target
-        .merge(&[stored(5, "s5"), stored(2, "s2"), stored(3, "s3")])
+        .merge(&[stored(5, "s5"), failure, stored(3, "s3")])
         .await
         .unwrap();
 
@@ -258,6 +263,8 @@ async fn assert_merge_moves_colliding_target_alerts(target: &DeviceAlertReposito
         (7, "t3"),
     ];
     assert_eq!(seqs(&merged), expected);
+    assert_eq!(merged[1].branch.as_deref(), Some("main"));
+    assert_eq!(merged[2].branch, None);
     for (seq, id) in expected {
         assert_eq!(target.get(id).await.unwrap().map(|a| a.seq), Some(seq));
     }

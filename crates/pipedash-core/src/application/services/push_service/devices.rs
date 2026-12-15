@@ -83,12 +83,7 @@ impl PushService {
         let unset = NotificationPreferences::default();
         let wanted = |push: &DevicePush| {
             alert.as_ref().is_none_or(|alert: &DeviceAlert| {
-                preferences.get(&push.device_id).unwrap_or(&unset).allows(
-                    alert.kind,
-                    &alert.affected_providers(),
-                    alert.pipeline_id.as_deref(),
-                    alert.finish.as_ref(),
-                )
+                alert.allowed_by(preferences.get(&push.device_id).unwrap_or(&unset))
             })
         };
 
@@ -124,6 +119,7 @@ impl PushService {
                 pipeline_id: None,
                 provider_id: None,
                 provider_ids: Vec::new(),
+                branch: None,
                 finish: None,
             })
             .await?;

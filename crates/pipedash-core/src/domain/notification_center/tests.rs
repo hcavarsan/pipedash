@@ -78,6 +78,7 @@ fn shown(kind: AlertKind) -> ShownNotification {
             provider_id: Some(1),
             provider_ids: vec![1, 2],
             kind,
+            branch: None,
             finish: None,
             level: Some(HealthLevel::MajorOutage),
             link: Some(AlertLink {
@@ -422,6 +423,32 @@ fn a_provider_notice_is_labeled_by_its_health_level() {
         "Resolved"
     );
     assert_eq!(notice_label(AlertKind::Outage, None, None), "Notice");
+}
+
+#[test]
+fn an_excluded_failure_never_reaches_the_center_but_a_legacy_notice_does() {
+    let mut preferences = crate::domain::NotificationPreferences {
+        branches: vec!["main".into()],
+        ..Default::default()
+    };
+    let mut observed = crate::application::ObservedNotification {
+        id: 1,
+        at: Utc::now(),
+        notice: shown(AlertKind::Failed).notice,
+    };
+    observed.notice.pipeline_id = Some("api".into());
+    observed.notice.branch = Some("feature/x".into());
+    let mut payload = serde_json::to_value(&observed).unwrap();
+    payload["notice"].as_object_mut().unwrap().remove("branch");
+    let legacy = serde_json::from_value(payload).unwrap();
+    let mut entry = |notice: crate::application::ObservedNotification| {
+        notice
+            .admit(&mut preferences)
+            .as_ref()
+            .map(CenterNotification::from)
+    };
+    assert!(entry(observed).is_none());
+    assert!(entry(legacy).is_some());
 }
 
 #[test]

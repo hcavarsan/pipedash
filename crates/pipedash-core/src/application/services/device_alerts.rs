@@ -33,7 +33,6 @@ use crate::domain::{
     DomainError,
     NewDeviceAlert,
     NotificationPreferences,
-    RunFinish,
 };
 use crate::event::{
     CoreEvent,
@@ -224,9 +223,7 @@ async fn record_pruning(
             if opt_in_only(&notice) && !wanted_by_any(&watchers, &notice) {
                 continue;
             }
-            if let (Some(pipeline_id), Some(finish)) = (&notice.pipeline_id, &notice.finish) {
-                fire_once(&devices, &mut watchers, pipeline_id, finish).await;
-            }
+            fire_once(&devices, &mut watchers, &notice).await;
             let alert = NewDeviceAlert {
                 key: notice.key,
                 kind: notice.kind,
@@ -235,6 +232,7 @@ async fn record_pruning(
                 pipeline_id: notice.pipeline_id,
                 provider_id: notice.provider_id,
                 provider_ids: notice.provider_ids,
+                branch: notice.branch,
                 finish: notice.finish,
             };
             match alerts.insert(&alert).await {
@@ -258,28 +256,27 @@ fn opt_in_only(notice: &LocalNotification) -> bool {
 fn wanted_by_any(
     watchers: &HashMap<String, NotificationPreferences>, notice: &LocalNotification,
 ) -> bool {
-    watchers.values().any(|preferences| {
-        preferences.allows(
-            notice.kind,
-            &notice.provider_ids,
-            notice.pipeline_id.as_deref(),
-            notice.finish.as_ref(),
-        )
-    })
+    watchers
+        .values()
+        .any(|preferences| notice.allowed_by(preferences))
 }
 
 async fn fire_once(
     devices: &DeviceRepository, watchers: &mut HashMap<String, NotificationPreferences>,
-    pipeline_id: &str, finish: &RunFinish,
+    notice: &LocalNotification,
 ) {
+    let (Some(pipeline_id), Some(finish)) = (&notice.pipeline_id, &notice.finish) else {
+        return;
+    };
+    let fire = |preferences: &mut NotificationPreferences| {
+        notice.allowed_by(preferences) && !preferences.fire_once(pipeline_id, finish).is_empty()
+    };
     for (device_id, preferences) in watchers.iter_mut() {
-        if preferences.fire_once(pipeline_id, finish).is_empty() {
+        if !fire(preferences) {
             continue;
         }
         match devices
-            .update_notification_preferences(device_id, |stored| {
-                !stored.fire_once(pipeline_id, finish).is_empty()
-            })
+            .update_notification_preferences(device_id, fire)
             .await
         {
             Ok(Some(saved)) => *preferences = saved,

@@ -25,6 +25,7 @@ const WATCH_ONCE_TTL_DAYS: i64 = 7;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PreferenceChange {
+    Branches { branches: Vec<String> },
     Kind { kind: AlertKind, enabled: bool },
     ProviderMuted { provider_id: i64, muted: bool },
     PipelineMuted { pipeline_id: String, muted: bool },
@@ -127,6 +128,15 @@ pub fn change_preferences(
     preferences.drop_stale_watches(now);
 
     match change {
+        PreferenceChange::Branches { branches } => {
+            preferences.branches.clear();
+            for name in branches {
+                let name = name.trim();
+                if !name.is_empty() && !preferences.branches.iter().any(|entry| entry == name) {
+                    preferences.branches.push(name.to_owned());
+                }
+            }
+        }
         PreferenceChange::Kind { kind, enabled } => {
             let target = match kind {
                 AlertKind::Failed => &mut preferences.failed,

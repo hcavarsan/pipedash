@@ -57,6 +57,8 @@ pub struct LocalNotification {
     pub provider_id: Option<i64>,
     #[serde(default)]
     pub provider_ids: Vec<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
     pub kind: AlertKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finish: Option<RunFinish>,
@@ -87,12 +89,7 @@ pub struct ShownNotification {
 impl ObservedNotification {
     pub fn admit(&self, preferences: &mut NotificationPreferences) -> Option<ShownNotification> {
         let notice = &self.notice;
-        if !preferences.allows(
-            notice.kind,
-            &notice.provider_ids,
-            notice.pipeline_id.as_deref(),
-            notice.finish.as_ref(),
-        ) {
+        if !notice.allowed_by(preferences) {
             return None;
         }
         let fired = notice
@@ -131,6 +128,8 @@ struct PipelineMark {
     awaiting_success: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     finished_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    branch_finished_at: BTreeMap<String, DateTime<Utc>>,
     #[serde(default)]
     quiet: bool,
 }
@@ -145,6 +144,7 @@ impl PipelineMark {
             checked_at: None,
             awaiting_success: pipeline.status == PipelineStatus::Failed,
             finished_at: None,
+            branch_finished_at: BTreeMap::new(),
             quiet: pipeline.cadence.is_some_and(|cadence| cadence.quiet),
         }
     }
@@ -155,6 +155,7 @@ impl PipelineMark {
             .then(|| RunFinish {
                 at: Utc::now(),
                 previous: self.finished_at,
+                branch_previous: self.branch_finished_at.clone(),
             })
     }
 }
@@ -369,6 +370,7 @@ impl NotificationState {
             } else {
                 AlertKind::Outage
             },
+            branch: None,
             finish: None,
             level: Some(alert.level),
             link: alert.link,

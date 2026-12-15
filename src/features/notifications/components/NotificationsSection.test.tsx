@@ -4,7 +4,8 @@ import { after, afterEach, beforeEach, mock, test } from 'node:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 
 import { pipelineFixture, providerSummaryFixture } from '../../../testing/fixtures'
-import type { LocalNotificationSettings } from '../../../types/notifications'
+import type { PreferenceChange } from '../../../types/notification_preferences'
+import type { LocalNotificationSettings, NotificationPreferences } from '../../../types/notifications'
 
 GlobalRegistrator.register({ width: 1400, height: 900 })
 
@@ -19,6 +20,9 @@ const { MantineProvider } = await import('@mantine/core')
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
 const { queryKeys } = await import('../../../lib/queryKeys')
 const { mobileService } = await import('../../../services/mobile')
+const { service } = await import('../../../services/service')
+const { useNotificationStore, DEFAULT_NOTIFICATION_PREFERENCES } = await import('../../../stores/notificationStore')
+const { MemoryRouter } = await import('react-router-dom')
 const { NotificationsSection } = await import('./NotificationsSection')
 
 const view = () => within(document.body)
@@ -38,7 +42,9 @@ function mount() {
   render(
     <MantineProvider env="test">
       <QueryClientProvider client={client}>
-        <NotificationsSection />
+        <MemoryRouter>
+          <NotificationsSection />
+        </MemoryRouter>
       </QueryClientProvider>
     </MantineProvider>
   )
@@ -65,10 +71,45 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  useNotificationStore.setState({ preferences: DEFAULT_NOTIFICATION_PREFERENCES })
   mock.restoreAll()
 })
 
 after(() => GlobalRegistrator.unregister())
+
+for (const layout of ['desktop', 'mobile']) {
+  test(`branch tags restore, add and clear names on ${layout}`, async () => {
+    const user = userEvent.setup({ document })
+    if (layout === 'mobile') {
+      mock.getter(navigator, 'userAgent', () => 'iPhone')
+    }
+    useNotificationStore.getState().adoptPreferences({ ...DEFAULT_NOTIFICATION_PREFERENCES, branches: ['main'] })
+    const changes: PreferenceChange[] = []
+    mock.method(
+      service,
+      'changeNotificationPreference',
+      async (change: PreferenceChange, preferences: NotificationPreferences) => {
+        changes.push(change)
+        assert.equal(change.type, 'branches')
+        return { preferences: { ...preferences, branches: change.branches }, pipeline_states: {} }
+      }
+    )
+    mount()
+    assert.equal(Boolean(view().queryByRole('heading', { name: 'Notify me about' })), layout === 'mobile')
+    assert.ok(view().getByText('main'))
+    await user.type(view().getByRole('combobox', { name: 'Branches' }), 'Main{Enter}')
+    await view().findByText('Main')
+    await user.click(view().getByRole('button', { name: 'Clear branches' }))
+    await waitFor(() =>
+      assert.deepEqual(changes, [
+        { type: 'branches', branches: ['main', 'Main'] },
+        { type: 'branches', branches: [] },
+      ])
+    )
+    assert.equal(view().queryByText('main'), null)
+    assert.equal(view().queryByText('Main'), null)
+  })
+}
 
 test('a failed device settings read shows Retry, keeps other preferences usable and a retry enables the switch', async () => {
   const user = userEvent.setup({ document })

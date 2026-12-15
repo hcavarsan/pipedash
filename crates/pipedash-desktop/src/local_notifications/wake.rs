@@ -119,6 +119,7 @@ fn host_notice(alert: HostAlert, standalone: bool) -> LocalNotification {
         provider_id,
         provider_ids,
         kind: AlertKind::parse(&alert.kind).unwrap_or(AlertKind::Failed),
+        branch: alert.branch,
         finish,
         level: None,
         link: None,
