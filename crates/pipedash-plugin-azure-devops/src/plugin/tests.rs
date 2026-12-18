@@ -124,6 +124,14 @@ impl Stub {
             .map(|request| (request.query("$top"), request.query("continuationToken")))
             .collect()
     }
+
+    fn orders_to(&self, path: &str) -> Vec<Option<String>> {
+        self.requests()
+            .iter()
+            .filter(|request| request.url.path() == path)
+            .map(|request| request.query("queryOrder"))
+            .collect()
+    }
 }
 
 impl Drop for Stub {
@@ -482,6 +490,13 @@ async fn definitions_of_selected_projects_become_pipelines_across_continuation_p
         [
             (Some("100".to_string()), None),
             (Some("100".to_string()), Some("defs-2".to_string())),
+        ]
+    );
+    assert_eq!(
+        stub.orders_to("/acme/Alpha/_apis/build/definitions"),
+        [
+            Some("lastModifiedDescending".to_string()),
+            Some("lastModifiedDescending".to_string()),
         ]
     );
     assert!(stub
@@ -858,6 +873,30 @@ async fn ids_with_ci_keeps_projects_that_have_definitions() {
         .ids_with_ci(vec!["Alpha".to_string(), "Empty".to_string()])
         .await
         .unwrap();
+
+    assert_eq!(kept, ["Alpha"]);
+}
+
+fn unordered_definitions_reply(request: &Request) -> Reply {
+    match (request.method.as_str(), request.url.path()) {
+        ("GET", "/acme/Alpha/_apis/build/definitions") => {
+            let (count, value) = if request.query("queryOrder").is_some() {
+                (1, json!([{"id": 1, "name": "CI"}]))
+            } else {
+                (0, json!([]))
+            };
+            Reply::json(200, json!({"count": count, "value": value}))
+        }
+        _ => Reply::not_found(request),
+    }
+}
+
+#[tokio::test]
+async fn ids_with_ci_keeps_a_project_whose_definitions_need_an_explicit_order() {
+    let stub = serve(unordered_definitions_reply).await;
+    let plugin = plugin_for(&stub, "", "");
+
+    let kept = plugin.ids_with_ci(vec!["Alpha".to_string()]).await.unwrap();
 
     assert_eq!(kept, ["Alpha"]);
 }
