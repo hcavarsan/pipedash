@@ -38,6 +38,7 @@ use crate::types::{
 mod logs;
 
 const API_VERSION: &str = "7.0";
+const DEFINITION_ORDER: &str = "lastModifiedDescending";
 const CONTINUATION_HEADER: &str = "x-ms-continuationtoken";
 const PAGE_SIZE: usize = 100;
 const MAX_PAGES: usize = 100;
@@ -75,10 +76,12 @@ impl AzureDevOpsClient {
     }
 
     pub async fn list_definitions(&self, project: &str) -> PluginResult<Vec<Definition>> {
+        let mut query = definition_query();
+        query.push(("includeLatestBuilds", "true".to_string()));
         self.list(
             Some(project),
             "_apis/build/definitions",
-            &[("includeLatestBuilds", "true".to_string())],
+            &query,
             PAGE_SIZE,
             usize::MAX,
         )
@@ -87,7 +90,13 @@ impl AzureDevOpsClient {
 
     pub async fn has_definitions(&self, project: &str) -> PluginResult<bool> {
         let definitions: Vec<Definition> = self
-            .list(Some(project), "_apis/build/definitions", &[], 1, 1)
+            .list(
+                Some(project),
+                "_apis/build/definitions",
+                &definition_query(),
+                1,
+                1,
+            )
             .await?;
         Ok(!definitions.is_empty())
     }
@@ -239,6 +248,10 @@ impl AzureDevOpsClient {
         items.truncate(max);
         Ok(items)
     }
+}
+
+fn definition_query() -> Vec<(&'static str, String)> {
+    vec![("queryOrder", DEFINITION_ORDER.to_string())]
 }
 
 async fn signed_in(response: reqwest::Response) -> PluginResult<reqwest::Response> {
