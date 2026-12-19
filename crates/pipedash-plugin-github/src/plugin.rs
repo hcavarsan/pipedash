@@ -62,6 +62,10 @@ plugin_impl!(GitHubPlugin [
         pipedash_plugin_actions::run_display(run)
     }
 
+    fn token_expires_at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        self.client.as_ref()?.token_expires_at()
+    }
+
     fn initialize(
         &mut self, provider_id: i64, config: HashMap<String, String>,
         http_client: Option<std::sync::Arc<reqwest::Client>>,
