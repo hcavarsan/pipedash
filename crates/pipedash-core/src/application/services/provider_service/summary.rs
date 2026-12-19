@@ -1,4 +1,8 @@
-use chrono::Utc;
+use chrono::{
+    DateTime,
+    Duration,
+    Utc,
+};
 use tokio::time::Instant;
 
 use super::attention::provider_attention;
@@ -9,6 +13,7 @@ use super::{
 };
 use crate::application::fetch_scheduler::Generation;
 use crate::application::services::health_service::ProviderHealthInput;
+use crate::domain::provider::TokenExpiryWarning;
 use crate::domain::provider_attention::ProviderAttention;
 use crate::domain::{
     DomainResult,
@@ -28,6 +33,20 @@ use crate::infrastructure::database::{
     FETCH_STATUS_NEVER,
     FETCH_STATUS_SUCCESS,
 };
+
+fn token_expiry_warning(
+    expiry: Option<DateTime<Utc>>, now: DateTime<Utc>, managed: bool,
+) -> Option<TokenExpiryWarning> {
+    let expires_at = expiry?;
+    if managed || expires_at <= now || expires_at - now > Duration::days(14) {
+        return None;
+    }
+    Some(TokenExpiryWarning {
+        expires_at,
+        message: "Token expires on".to_string(),
+        action_label: "Replace token".to_string(),
+    })
+}
 
 impl ProviderService {
     pub async fn publish_summary(&self, id: i64, generation: Generation) {
@@ -78,12 +97,13 @@ impl ProviderService {
         let now = Instant::now();
         let wall = Utc::now();
         let view = self.scheduler.view(id, now);
-        let generation = self
+        let (generation, expiry) = self
             .providers
             .read()
             .await
             .get(&id)
-            .map(|slot| slot.generation);
+            .map(|slot| (Some(slot.generation), slot.provider.token_expires_at()))
+            .unwrap_or_default();
         let snapshot = self.health.snapshot();
         let state = snapshot
             .providers
@@ -101,11 +121,12 @@ impl ProviderService {
         );
 
         let last_fetch_error_kind = view.as_ref().and_then(|view| view.last_failure);
+        let managed = SignInCredential::decode(&config.token).is_some();
         let recovery = ProviderRecovery::for_failure(
             matches!(last_fetch_status, FetchStatus::Error)
                 .then_some(last_fetch_error_kind)
                 .flatten(),
-            SignInCredential::decode(&config.token).is_some(),
+            managed,
         );
 
         let mut summary = ProviderSummary {
@@ -150,6 +171,7 @@ impl ProviderService {
             version: config.version.unwrap_or(1),
             freshness,
             recovery,
+            token_expiry_warning: token_expiry_warning(expiry, wall, managed),
             attention: ProviderAttention::default(),
         };
         summary.attention = provider_attention(&summary);
@@ -203,3 +225,6 @@ impl ProviderService {
         Ok(summaries)
     }
 }
+
+#[cfg(test)]
+mod tests;

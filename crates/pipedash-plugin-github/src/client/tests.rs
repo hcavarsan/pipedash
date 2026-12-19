@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::io::{
+    AsyncBufReadExt,
     AsyncReadExt,
     AsyncWriteExt,
 };
@@ -72,6 +73,10 @@ async fn history_fixture() -> (
             stream.write_all(response.as_bytes()).await.unwrap();
         }
     });
+    (fixture_client(base_url), pages, server)
+}
+
+fn fixture_client(base_url: String) -> GitHubClient {
     let http_client = reqwest::Client::new();
     let octocrab = Octocrab::builder()
         .add_retry_config(octocrab::service::middleware::retry::RetryConfig::None)
@@ -80,8 +85,7 @@ async fn history_fixture() -> (
         .unwrap()
         .build_with_reqwest(http_client.clone())
         .unwrap();
-    let client = GitHubClient::new(octocrab, http_client, "ghp_stub".into(), &base_url).unwrap();
-    (client, pages, server)
+    GitHubClient::new(octocrab, http_client, "ghp_stub".into(), &base_url).unwrap()
 }
 
 async fn assert_history_pages(limit: usize, expected: usize, last_page: usize) {
@@ -151,4 +155,47 @@ async fn missing_run_details_stop_after_the_partial_final_page() {
         Err(PluginError::PipelineNotFound(_))
     ));
     assert_eq!(*pages.lock().await, (1..=11).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn quota_reads_expiry_without_extra_requests_or_losing_the_last_valid_date() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client = fixture_client(format!("http://{}", listener.local_addr().unwrap()));
+    let server = tokio::spawn(async move {
+        for value in [None, Some("invalid"), Some("2030-04-03 02:01:00 UTC"), None] {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = tokio::io::BufReader::new(stream);
+            let mut request = String::new();
+            while !request.ends_with("\r\n\r\n") {
+                assert_ne!(stream.read_line(&mut request).await.unwrap(), 0);
+            }
+            assert!(request.starts_with("GET /rate_limit "));
+            assert!(request
+                .to_lowercase()
+                .contains("authorization: bearer ghp_stub"));
+            let header = value
+                .map(|v| format!("GitHub-Authentication-Token-Expiration: {v}\r\n"))
+                .unwrap_or_default();
+            let body = r#"{"resources":{"core":{"limit":5000,"remaining":47,"reset":1800000000}}}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\n{header}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream
+                .get_mut()
+                .write_all(response.as_bytes())
+                .await
+                .unwrap();
+        }
+    });
+    for index in 0..4 {
+        let rate = client.fetch_rate_limit().await.unwrap();
+        assert_eq!((rate.limit, rate.remaining), (5000, 47));
+        assert_eq!(rate.reset_at.timestamp(), 1_800_000_000);
+        let expected: Option<DateTime<Utc>> =
+            (index >= 2).then(|| "2030-04-03T02:01:00Z".parse().unwrap());
+        assert_eq!(client.token_expires_at(), expected);
+    }
+    server.await.unwrap();
 }

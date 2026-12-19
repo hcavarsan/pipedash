@@ -55,6 +55,7 @@ export interface ProviderSummary {
   paused_until: string | null
   freshness: ProviderFreshness
   recovery: ProviderRecovery | null
+  token_expiry_warning?: { expires_at: string; message: string; action_label: string } | null
   health: ProviderHealth
   attention: ProviderAttention
 }

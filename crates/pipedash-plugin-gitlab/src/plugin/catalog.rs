@@ -127,6 +127,12 @@ impl GitLabPlugin {
 
 impl GitLabPlugin {
     pub(super) async fn fetch_pipelines_impl(&self) -> PluginResult<Vec<Pipeline>> {
+        let client = self.client()?;
+        let (pipelines, ()) = tokio::join!(self.load_pipelines(), client.refresh_token_expiry());
+        pipelines
+    }
+
+    async fn load_pipelines(&self) -> PluginResult<Vec<Pipeline>> {
         let projects = self.fetch_all_projects().await?;
 
         let requests: Vec<_> = projects

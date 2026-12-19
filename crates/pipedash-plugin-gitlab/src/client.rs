@@ -1,3 +1,14 @@
+use std::sync::Mutex;
+use std::time::{
+    Duration,
+    Instant,
+};
+
+use chrono::{
+    DateTime,
+    NaiveDate,
+    Utc,
+};
 use pipedash_plugin_api::http::{
     decode_json,
     parse_http_url,
@@ -35,6 +46,8 @@ pub struct GitLabClient {
     token: String,
     retry_policy: RetryPolicy,
     user_cache: Cached<User>,
+    expiry_checked: Mutex<Option<Instant>>,
+    expiry: Mutex<Option<DateTime<Utc>>>,
 }
 
 impl GitLabClient {
@@ -47,7 +60,49 @@ impl GitLabClient {
             token,
             retry_policy: RetryPolicy::default(),
             user_cache: Cached::default(),
+            expiry_checked: Mutex::default(),
+            expiry: Mutex::default(),
         }
+    }
+
+    pub(crate) fn token_expires_at(&self) -> Option<DateTime<Utc>> {
+        *self.expiry.lock().ok()?
+    }
+
+    pub(crate) async fn refresh_token_expiry(&self) {
+        {
+            let Ok(mut checked) = self.expiry_checked.lock() else {
+                return;
+            };
+            if checked.is_some_and(|last| last.elapsed() < Duration::from_secs(86_400)) {
+                return;
+            }
+            *checked = Some(Instant::now());
+        }
+        let Some(expiry) = self.fetch_token_expiry().await else {
+            return;
+        };
+        if let Ok(mut cached) = self.expiry.lock() {
+            *cached = Some(expiry);
+        }
+    }
+
+    async fn fetch_token_expiry(&self) -> Option<DateTime<Utc>> {
+        #[derive(serde::Deserialize)]
+        struct Token {
+            expires_at: Option<NaiveDate>,
+        }
+
+        let url = Self::parse_url(&format!("{}/personal_access_tokens/self", self.api_url)).ok()?;
+        let request = self
+            .authorized(Method::GET, &url)
+            .timeout(Duration::from_secs(3));
+        let response = send(&url, request).await.ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        let token: Token = decode_json(response, "token expiry").await.ok()?;
+        Some(token.expires_at?.and_hms_opt(0, 0, 0)?.and_utc())
     }
 
     pub async fn get_user(&self) -> PluginResult<User> {
@@ -329,3 +384,6 @@ fn organization_from_value(value: &serde_json::Value) -> Organization {
         description: value["description"].as_str().map(|s| s.to_string()),
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -46,6 +46,7 @@ async fn recorded_gitlab() -> (GitLabPlugin, Requests, tokio::task::JoinHandle<(
             let mut next_page = String::new();
             let mut status = "200 OK";
             let body = match url.path() {
+                "/api/v4/personal_access_tokens/self" => serde_json::json!({"expires_at": null}),
                 "/api/v4/user" => serde_json::json!({
                     "id": 7, "username": "alice", "name": "Alice"
                 }),

@@ -87,6 +87,13 @@ pub struct ProviderImportResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TokenExpiryWarning {
+    pub expires_at: chrono::DateTime<chrono::Utc>,
+    pub message: String,
+    pub action_label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProviderSummary {
     pub id: i64,
     pub name: String,
@@ -112,6 +119,8 @@ pub struct ProviderSummary {
     pub freshness: ProviderFreshness,
     #[serde(default)]
     pub recovery: Option<ProviderRecovery>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_expiry_warning: Option<TokenExpiryWarning>,
     #[serde(default)]
     pub attention: ProviderAttention,
 }
@@ -257,6 +266,10 @@ pub trait Provider: Send + Sync {
     async fn get_workflow_parameters(
         &self, workflow_id: &str,
     ) -> DomainResult<Vec<pipedash_plugin_api::WorkflowParameter>>;
+
+    fn token_expires_at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        None
+    }
 
     async fn fetch_rate_limit(&self) -> DomainResult<Option<pipedash_plugin_api::RateLimit>>;
 
