@@ -34,7 +34,11 @@ async fn check_refresh(status: u16, body: &'static str, expected: Option<&str>) 
                 "HTTP/1.1 {code} Stub\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}",
                 data.len()
             );
-            reader.get_mut().write_all(response.as_bytes()).await.unwrap();
+            reader
+                .get_mut()
+                .write_all(response.as_bytes())
+                .await
+                .unwrap();
         }
         checks
     });

@@ -182,7 +182,11 @@ async fn quota_reads_expiry_without_extra_requests_or_losing_the_last_valid_date
                 "HTTP/1.1 200 OK\r\n{header}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
-            stream.get_mut().write_all(response.as_bytes()).await.unwrap();
+            stream
+                .get_mut()
+                .write_all(response.as_bytes())
+                .await
+                .unwrap();
         }
     });
     for index in 0..4 {

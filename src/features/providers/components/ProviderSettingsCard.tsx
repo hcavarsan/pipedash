@@ -126,9 +126,7 @@ export const ProviderSettingsCard = ({
             title={provider.name}
             subtitle={[typeName, formatCount(provider.pipeline_count, 'pipeline')].join(' · ')}
           />
-          {warning && (
-            <IosRow title={warning.action_label} subtitle={warningText} chevron onClick={editProvider} />
-          )}
+          {warning && <IosRow title={warning.action_label} subtitle={warningText} chevron onClick={editProvider} />}
           {failedMessage && <IosRow title={failedTitle} subtitle={failedMessage} />}
           {provider.paused_until && (
             <IosRow title={`Paused until ${formatTime(provider.paused_until)}`} subtitle={PAUSED_NOTE} />
@@ -213,10 +211,7 @@ export const ProviderSettingsCard = ({
         <ProviderStatusInfo provider={provider} statusPagesEnabled={statusPagesEnabled} now={now} />
 
         {!editing && (
-          <ProviderSettingsActions
-            onEdit={editProvider}
-            onRemove={() => confirmRemove(provider.id, provider.name)}
-          />
+          <ProviderSettingsActions onEdit={editProvider} onRemove={() => confirmRemove(provider.id, provider.name)} />
         )}
       </Stack>
     </Card>
