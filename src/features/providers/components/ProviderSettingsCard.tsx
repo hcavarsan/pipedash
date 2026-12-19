@@ -13,6 +13,7 @@ import { useConfirmRemoveProvider } from './ProviderModals'
 import { ProviderRefreshIntervalForm } from './ProviderRefreshIntervalForm'
 import { ProviderStatusInfo, ProviderStatusRows } from './ProviderStatus'
 
+const expiryDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' })
 const PAUSED_NOTE = 'The API quota is almost used up. Pipedash resumes refreshing at the reset time.'
 
 interface ProviderSettingsCardProps {
@@ -107,6 +108,9 @@ export const ProviderSettingsCard = ({
   const confirmRemove = useConfirmRemoveProvider()
   const typeName = getPluginDisplayName(plugins, provider.provider_type)
 
+  const warning = provider.token_expiry_warning
+  const warningText = warning && `${warning.message} ${expiryDate.format(new Date(warning.expires_at))}`
+  const editProvider = () => requestEditProvider(provider.id)
   const failedMessage = provider.last_fetch_status === 'error' ? provider.last_fetch_error || 'Failed to fetch' : null
   const failedTitle = (
     <Text span inherit c="red">
@@ -122,6 +126,9 @@ export const ProviderSettingsCard = ({
             title={provider.name}
             subtitle={[typeName, formatCount(provider.pipeline_count, 'pipeline')].join(' · ')}
           />
+          {warning && (
+            <IosRow title={warning.action_label} subtitle={warningText} chevron onClick={editProvider} />
+          )}
           {failedMessage && <IosRow title={failedTitle} subtitle={failedMessage} />}
           {provider.paused_until && (
             <IosRow title={`Paused until ${formatTime(provider.paused_until)}`} subtitle={PAUSED_NOTE} />
@@ -138,7 +145,7 @@ export const ProviderSettingsCard = ({
             />
           )}
           <ProviderStatusRows provider={provider} statusPagesEnabled={statusPagesEnabled} now={now} />
-          <IosRow title="Edit provider" chevron onClick={() => requestEditProvider(provider.id)} />
+          <IosRow title="Edit provider" chevron onClick={editProvider} />
         </IosGroup>
         <IosGroup>
           <IosRow
@@ -193,11 +200,21 @@ export const ProviderSettingsCard = ({
           </Stack>
         </SimpleGrid>
 
+        {warning && (
+          <Group gap="xs">
+            <Text size="sm" c="orange">
+              {warningText}
+            </Text>
+            <Button size="compact-sm" variant="light" onClick={editProvider}>
+              {warning.action_label}
+            </Button>
+          </Group>
+        )}
         <ProviderStatusInfo provider={provider} statusPagesEnabled={statusPagesEnabled} now={now} />
 
         {!editing && (
           <ProviderSettingsActions
-            onEdit={() => requestEditProvider(provider.id)}
+            onEdit={editProvider}
             onRemove={() => confirmRemove(provider.id, provider.name)}
           />
         )}

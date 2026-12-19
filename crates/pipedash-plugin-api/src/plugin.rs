@@ -203,6 +203,10 @@ pub trait Plugin: Send + Sync {
         Ok(Vec::new())
     }
 
+    fn token_expires_at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        None
+    }
+
     async fn fetch_rate_limit(&self) -> PluginResult<Option<RateLimit>> {
         Ok(None)
     }
